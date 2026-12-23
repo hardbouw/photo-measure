@@ -1,0 +1,2268 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#1f1f22">
+<title>Photo Measure</title>
+<style>
+  :root {
+    --bg: #111113; --bar: #1f1f22; --ctl: #2e2e33; --line: #3a3a41;
+    --fg: #f2f2f4; --dim: #9a9aa2; --accent: #0a84ff; --danger: #ff453a;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--fg);
+    font: 15px/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-tap-highlight-color: transparent; overscroll-behavior: none;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  }
+  #app { position: fixed; left: 0; top: 0; width: 100%; height: var(--vh, 100dvh); display: flex; flex-direction: column; }
+
+  button {
+    font: inherit; color: inherit; background: var(--ctl); border: 1px solid var(--line);
+    border-radius: 9px; padding: 7px 12px; cursor: pointer; white-space: nowrap;
+  }
+  button:disabled { opacity: .4; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.danger { color: var(--danger); }
+  button.icon { padding: 7px 9px; display: grid; place-items: center; }
+  button svg { display: block; }
+  .seg { display: flex; background: var(--ctl); border: 1px solid var(--line); border-radius: 9px; padding: 2px; }
+  .seg button { border: 0; background: transparent; padding: 5px 11px; border-radius: 7px; }
+  .seg button.on { background: #5b5b65; font-weight: 600; }
+  .grow { flex: 1; }
+
+  header {
+    display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+    padding-top: max(8px, env(safe-area-inset-top));
+    background: var(--bar); border-bottom: 1px solid var(--line);
+  }
+
+  #stage { position: relative; flex: 1; min-height: 0; }
+  #cv { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; }
+  #empty {
+    position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 14px; text-align: center; padding: 24px;
+  }
+  #empty h1 { font-size: 22px; margin: 0; }
+  #empty p { margin: 0; color: var(--dim); max-width: 34ch; }
+  button.link { background: none; border: 0; color: var(--dim); font-size: 13px; text-decoration: underline; padding: 6px; }
+  .addrow { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+  .cam { display: none; }
+  @media (pointer: coarse) { .cam { display: inline-block; } }
+  #stage.drop::after {
+    content: "Drop photo"; position: absolute; inset: 10px; border: 2px dashed var(--accent);
+    border-radius: 14px; display: grid; place-items: center; font-size: 20px;
+    background: rgba(10,132,255,.12); pointer-events: none;
+  }
+  #zoom { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 6px; }
+  #zoom button { background: rgba(31,31,34,.85); min-width: 36px; padding: 6px 9px; }
+  #toast {
+    position: fixed; z-index: 30; left: 50%; top: calc(14px + env(safe-area-inset-top)); transform: translateX(-50%); background: rgba(0,0,0,.82);
+    padding: 8px 14px; border-radius: 10px; pointer-events: none; opacity: 0; transition: opacity .2s;
+    max-width: 90%; text-align: center;
+  }
+  #toast.show { opacity: 1; }
+
+  footer {
+    background: var(--bar); border-top: 1px solid var(--line); padding: 8px 10px;
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+  }
+  footer .inner, .panel, .ctl { display: flex; flex-direction: column; gap: 8px; }
+  footer .inner { max-width: 820px; margin: 0 auto; }
+  .tabs button { flex: 1; }
+  #kinds button { padding: 5px 10px; }
+  .row { display: flex; align-items: center; gap: 8px; min-height: 38px; }
+  .row.opts { flex-wrap: wrap; }
+  #hint, #selHint { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .txtwrap { position: relative; flex: 1; min-width: 0; display: flex; }
+  #unitTag { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--dim); pointer-events: none; }
+  #ends button { padding: 5px 9px; }
+  #txt {
+    flex: 1; min-width: 0; font: inherit; font-size: 16px; color: var(--fg); background: #0c0c0d;
+    border: 1px solid var(--line); border-radius: 9px; padding: 8px 44px 8px 11px; outline: none;
+    -webkit-user-select: text; user-select: text;
+  }
+  #txt:focus { border-color: var(--accent); }
+  #colors { display: flex; gap: 6px; }
+  #colors button { width: 28px; height: 28px; padding: 0; border-radius: 50%; border: 2px solid var(--line); }
+  #colors button.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--bar) inset; }
+  .lbl { color: var(--dim); font-size: 13px; }
+
+  .chips { overflow-x: auto; scrollbar-width: none; gap: 6px; -webkit-overflow-scrolling: touch; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip { flex: none; position: relative; padding: 6px 13px; border-radius: 17px; }
+  .chip.on { background: #fff; border-color: #fff; color: #111; font-weight: 600; }
+  .chip.set::after {
+    content: ""; position: absolute; top: 4px; right: 5px; width: 6px; height: 6px;
+    border-radius: 50%; background: var(--accent);
+  }
+  .val { min-width: 66px; font-variant-numeric: tabular-nums; padding: 6px 8px; }
+  input[type=range] {
+    -webkit-appearance: none; appearance: none; flex: 1; min-width: 0; height: 34px; margin: 0;
+    background: transparent; --lo: 50%; --hi: 50%; cursor: pointer;
+  }
+  input[type=range]:focus { outline: none; }
+  input[type=range]::-webkit-slider-runnable-track {
+    height: 4px; border-radius: 2px;
+    background: linear-gradient(to right, var(--line) var(--lo), var(--accent) var(--lo), var(--accent) var(--hi), var(--line) var(--hi));
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 24px; height: 24px; margin-top: -10px; border-radius: 50%;
+    background: #fff; border: 0; box-shadow: 0 1px 4px rgba(0,0,0,.5);
+  }
+  input[type=range]::-moz-range-track {
+    height: 4px; border-radius: 2px;
+    background: linear-gradient(to right, var(--line) var(--lo), var(--accent) var(--lo), var(--accent) var(--hi), var(--line) var(--hi));
+  }
+  input[type=range]::-moz-range-thumb { width: 24px; height: 24px; border-radius: 50%; background: #fff; border: 0; box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+
+  #gallery { position: fixed; inset: 0; height: var(--vh, 100dvh); background: var(--bg); z-index: 10; display: flex; flex-direction: column; }
+  #gallery header h2 { margin: 0; font-size: 17px; }
+  #gallery .addrow { justify-content: flex-start; padding: 14px 14px 0; }
+  #grid { flex: 1; overflow: auto; padding: 14px; display: grid; gap: 12px; align-content: start; grid-auto-rows: max-content;
+          grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); -webkit-overflow-scrolling: touch; }
+  #grid .none { grid-column: 1 / -1; color: var(--dim); text-align: center; padding: 40px 0; }
+  .card { background: var(--bar); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; cursor: pointer; display: flex; flex-direction: column; }
+  .card.cur { border-color: var(--accent); }
+  .card img { width: 100%; aspect-ratio: 1; object-fit: contain; display: block; background: #000; }
+  .card .meta { padding: 8px 10px 4px; }
+  .card b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .card small { color: var(--dim); }
+  .card { position: relative; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .card img { -webkit-user-drag: none; pointer-events: none; }
+  .card img, .card .meta { flex-shrink: 0; }
+  .card .acts { display: flex; gap: 6px; padding: 6px 10px 10px; flex-shrink: 0; }
+  .card .acts button { padding: 5px 8px; font-size: 13px; flex: 1 1 auto; white-space: nowrap; }
+  .card button.del { position: absolute; top: 6px; right: 6px; width: 34px; height: 34px; padding: 0; border-radius: 50%;
+                     background: rgba(0,0,0,.6); border: 0; display: grid; place-items: center; color: #ff6b61; }
+  .card button.del svg { width: 18px; height: 18px; pointer-events: none; }
+  #gallery.selecting .card button.del { display: none; }
+  .card button.wa { background: #1f8f4e; border-color: #1f8f4e; color: #fff; }
+  .card .tick { display: none; position: absolute; top: 8px; left: 8px; width: 26px; height: 26px; border-radius: 50%;
+                border: 2px solid #fff; background: rgba(0,0,0,.45); color: #fff; font-size: 16px; line-height: 22px; text-align: center; }
+  #gallery.selecting .card .tick { display: block; }
+  #gallery.selecting .card .acts { display: none; }
+  #gallery.selecting .card.picked { border-color: #25d366; }
+  #gallery.selecting .card.picked .tick { background: #25d366; border-color: #25d366; }
+  #selBar { display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: var(--bar);
+            border-top: 1px solid var(--line); padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+  #selBar[hidden] { display: none; }
+  #selBar .wa { background: #1f8f4e; border-color: #1f8f4e; color: #fff; }
+  #selBar .wa:disabled { opacity: .45; }
+  #busy { position: fixed; inset: 0; z-index: 25; display: grid; place-items: center; background: rgba(0,0,0,.35); }
+  #busy[hidden] { display: none; }
+  #busy div { background: rgba(0,0,0,.85); padding: 14px 18px; border-radius: 12px; display: flex; align-items: center; gap: 12px; }
+  #busy i { width: 22px; height: 22px; border-radius: 50%; border: 3px solid rgba(255,255,255,.25); border-top-color: #fff;
+            animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  @media (max-width: 480px) {
+    header { gap: 6px; padding-left: 8px; padding-right: 8px; }
+    header button { padding: 7px 9px; font-size: 14px; }
+    .wide, #zoom { display: none !important; }
+    .lbl { font-size: 12px; }
+    #units button { padding: 5px 7px; }
+    #colors { gap: 4px !important; }
+    #colors button { width: 25px !important; height: 25px !important; }
+    footer .seg button { padding: 5px 8px; }
+    footer .tabs button { padding: 5px 2px; }
+    .row.opts { gap: 6px; flex-wrap: nowrap; }
+    #colors { gap: 5px; }
+    #colors button { width: 26px; height: 26px; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <button id="btnGallery" title="All saved photos">Photos</button>
+    <span class="grow"></span>
+    <button id="btnUndo" class="icon" title="Undo" aria-label="Undo">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>
+    </button>
+    <button id="btnRedo" class="icon" title="Redo" aria-label="Redo">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg>
+    </button>
+    <button id="btnCropCancel" title="Throw away the crop changes made since opening Crop" hidden>Cancel</button>
+    <button id="btnCropDone" class="primary" title="Apply the crop and go back to editing" hidden>Apply crop</button>
+    <button id="btnSave" class="primary" title="Save the edited photo with its measurements as an image">Save<span class="wide"> image</span></button>
+  </header>
+
+  <main id="stage">
+    <canvas id="cv"></canvas>
+    <div id="empty">
+      <h1>Photo Measure</h1>
+      <p>Add a photo, then draw measurement lines and labels on it.</p>
+      <div class="addrow">
+        <button class="primary" data-add="file">Choose photo</button>
+        <button class="cam" data-add="cam">Take photo</button>
+        <button data-add="paste">Paste</button>
+      </div>
+      <p class="wide">You can also drop an image here, or press ⌘V / Ctrl+V.</p>
+      <button class="link" data-about>About Photo Measure</button>
+    </div>
+    <div id="zoom" hidden>
+      <button id="zOut" title="Zoom out" aria-label="Zoom out">&minus;</button>
+      <button id="zFit" title="Fit photo to screen">Fit</button>
+      <button id="zIn" title="Zoom in" aria-label="Zoom in">+</button>
+    </div>
+    <div id="toast"></div>
+  </main>
+
+  <footer id="panel" hidden>
+    <div class="inner">
+      <div class="seg tabs" id="tools">
+        <button data-tool="line" title="Drag on the photo to draw a measurement">Measure</button>
+        <button data-tool="draw" title="Arrows, lines, boxes, circles, numbered steps and freehand">Draw</button>
+        <button data-tool="label" title="Tap the photo to place text">Text</button>
+        <button data-tool="crop" title="Crop, rotate, flip and fix perspective">Crop</button>
+        <button data-tool="adjust" title="Brightness, contrast, colour and more">Adjust</button>
+      </div>
+
+      <div id="annoPanel" class="panel">
+        <div id="kindRow" class="row">
+          <div class="seg" id="kinds">
+            <button data-kind="arrow" title="Arrow" aria-label="Arrow"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5"/><path d="M9 5h10v10"/></svg></button>
+            <button data-kind="line" title="Line" aria-label="Line"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 19 19 5"/></svg></button>
+            <button data-kind="rect" title="Rectangle" aria-label="Rectangle"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="6" width="16" height="12" rx="1"/></svg></button>
+            <button data-kind="ellipse" title="Ellipse" aria-label="Ellipse"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="12" rx="8.5" ry="6.5"/></svg></button>
+            <button data-kind="step" title="Numbered step" aria-label="Numbered step"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M10.5 9.5 12.5 8v8"/></svg></button>
+            <button data-kind="pen" title="Freehand pen" aria-label="Freehand pen"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 20l1-4L16 5l3 3L8 19z"/></svg></button>
+          </div>
+        </div>
+        <div id="idle" class="row">
+          <span id="hint"></span><span class="grow"></span>
+          <button id="btnClear" class="danger" title="Remove every measurement and label from this photo">Clear all</button>
+        </div>
+        <div id="edit" class="row" hidden>
+          <div class="txtwrap" id="txtWrap">
+            <input id="txt" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
+            <span id="unitTag"></span>
+          </div>
+          <span id="selHint" class="grow">Drag to move it, or drag a handle to resize.</span>
+          <button id="btnDel" class="danger">Delete</button>
+        </div>
+        <div id="endsRow" class="row">
+          <div class="seg" id="ends" title="How the ends of a measurement look">
+            <button data-ends="dot" title="Dots" aria-label="Dot ends"><svg viewBox="0 0 24 24" width="22" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><circle cx="4.5" cy="12" r="2.6" fill="currentColor"/><circle cx="19.5" cy="12" r="2.6" fill="currentColor"/></svg></button>
+            <button data-ends="arrow" title="Filled arrows" aria-label="Filled arrow ends"><svg viewBox="0 0 24 24" width="22" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M7 12h10"/><path d="M2.5 12 8 8.5v7z" fill="currentColor"/><path d="M21.5 12 16 8.5v7z" fill="currentColor"/></svg></button>
+            <button data-ends="open" title="Open arrows" aria-label="Open arrow ends"><svg viewBox="0 0 24 24" width="22" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h18M7.5 7.5 3 12l4.5 4.5M16.5 7.5 21 12l-4.5 4.5"/></svg></button>
+            <button data-ends="bar" title="Arrows with an end stripe" aria-label="Arrow ends with a stripe"><svg viewBox="0 0 24 24" width="22" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M8 12h8"/><path d="M3 5v14M21 5v14"/><path d="M3.5 12 8.5 9v6z" fill="currentColor"/><path d="M20.5 12 15.5 9v6z" fill="currentColor"/></svg></button>
+          </div>
+          <span class="grow"></span>
+          <span class="lbl">Ends</span>
+          <div class="seg" id="heads" title="Size of the dots or arrow heads">
+            <button data-head="S">S</button><button data-head="M">M</button><button data-head="L">L</button>
+          </div>
+        </div>
+        <div class="row opts">
+          <div class="seg" id="units" title="Unit added automatically when you type just a number">
+            <button data-unit="mm">mm</button><button data-unit="cm">cm</button><button data-unit="m">m</button>
+          </div>
+          <div id="colors">
+            <button data-color="white" style="background:#fff" title="White" aria-label="White"></button>
+            <button data-color="yellow" style="background:#ffd60a" title="Yellow" aria-label="Yellow"></button>
+            <button data-color="red" style="background:#ff453a" title="Red" aria-label="Red"></button>
+            <button data-color="black" style="background:#111" title="Black" aria-label="Black"></button>
+          </div>
+          <span class="grow"></span>
+          <span class="lbl">Size</span>
+          <div class="seg" id="sizes">
+            <button data-size="S">S</button><button data-size="M">M</button><button data-size="L">L</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="cropPanel" class="panel" hidden>
+        <div class="row">
+          <button class="icon" data-geo="left" title="Rotate left 90°" aria-label="Rotate left 90°">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v5h5"/><path d="M3.5 9A9 9 0 1 1 6 18.5"/></svg>
+          </button>
+          <button class="icon" data-geo="right" title="Rotate right 90°" aria-label="Rotate right 90°">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 4v5h-5"/><path d="M20.5 9A9 9 0 1 0 18 18.5"/></svg>
+          </button>
+          <button data-geo="half" title="Rotate 180°">180°</button>
+          <button class="icon" data-geo="flipH" title="Flip left to right" aria-label="Flip left to right">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2v20" stroke-dasharray="2 3"/><path d="M9 6 3 18h6z"/><path d="M15 6l6 12h-6z" fill="currentColor"/></svg>
+          </button>
+          <button class="icon" data-geo="flipV" title="Flip upside down" aria-label="Flip upside down">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M2 12h20" stroke-dasharray="2 3"/><path d="M6 9 18 3v6z"/><path d="M6 15l12 6v-6z" fill="currentColor"/></svg>
+          </button>
+        </div>
+        <div class="row">
+          <div class="seg" id="shapes">
+            <button data-shape="free">Free</button><button data-shape="square">Square</button><button data-shape="circle">Circle</button>
+          </div>
+          <span class="grow"></span>
+          <button data-geo="reset" title="Undo all crop, rotation and perspective changes">Reset</button>
+        </div>
+        <div id="geoCtl" class="ctl">
+          <div class="row chips"></div>
+          <div class="row"><input type="range" aria-label="Value"><button class="val" title="Tap to reset to 0"></button></div>
+        </div>
+      </div>
+
+      <div id="adjPanel" class="panel" hidden>
+        <div id="adjCtl" class="ctl">
+          <div class="row chips"></div>
+          <div class="row"><input type="range" aria-label="Value"><button class="val" title="Tap to reset to 0"></button></div>
+        </div>
+        <div class="row">
+          <button id="btnCompare" title="Hold to see the photo without adjustments">Hold to compare</button>
+          <span class="grow"></span>
+          <button id="adjReset" title="Set every adjustment back to 0">Reset all</button>
+        </div>
+      </div>
+    </div>
+  </footer>
+</div>
+
+<div id="gallery" hidden>
+  <header>
+    <h2>Photos</h2>
+    <span class="grow"></span>
+    <button id="btnSelect" hidden>Select</button>
+    <button id="btnAbout" title="About Photo Measure">About</button>
+    <button id="btnCloseGallery">Close</button>
+  </header>
+  <div class="addrow">
+    <button class="primary" data-add="file">Choose photo</button>
+    <button class="cam" data-add="cam">Take photo</button>
+    <button data-add="paste">Paste</button>
+  </div>
+  <div id="grid"></div>
+  <div id="selBar" hidden>
+    <span id="selCount">Tap photos to select</span>
+    <span class="grow"></span>
+    <button id="selAll">All</button>
+    <button id="selShare" class="wa" disabled>WhatsApp</button>
+  </div>
+</div>
+<div id="busy" hidden><div><i></i><span id="busyMsg">Working…</span></div></div>
+
+<input type="file" id="file" accept="image/*" hidden>
+<input type="file" id="cam" accept="image/*" capture="environment" hidden>
+
+<script src="aboutkit/aboutkit.js"></script>
+<script>
+(() => {
+'use strict';
+
+const $ = id => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d'), stage = $('stage'), txt = $('txt');
+const TAU = Math.PI * 2;
+const MAX_SIDE = 4096;            // longest side kept for editing and export
+const PREVIEW_SIDE = 2048;        // render size while a slider is being dragged
+const ACCENT = '#0a84ff';
+const COLORS = {
+  white:  { line: '#ffffff', fill: '#ffffff', text: '#111111' },
+  yellow: { line: '#ffd60a', fill: '#ffd60a', text: '#111111' },
+  red:    { line: '#ff453a', fill: '#ff453a', text: '#ffffff' },
+  black:  { line: '#111111', fill: '#111111', text: '#ffffff' },
+};
+const SIZES = { S: 0.75, M: 1, L: 1.4 };
+const ADJ = [
+  { key: 'exposure',   label: 'Exposure',   min: -100, max: 100 },
+  { key: 'brightness', label: 'Brightness', min: -100, max: 100 },
+  { key: 'contrast',   label: 'Contrast',   min: -100, max: 100 },
+  { key: 'highlights', label: 'Highlights', min: -100, max: 100 },
+  { key: 'shadows',    label: 'Shadows',    min: -100, max: 100 },
+  { key: 'saturation', label: 'Saturation', min: -100, max: 100 },
+  { key: 'warmth',     label: 'Warmth',     min: -100, max: 100 },
+  { key: 'tint',       label: 'Tint',       min: -100, max: 100 },
+  { key: 'sharpness',  label: 'Sharpness',  min: 0,    max: 100 },
+  { key: 'vignette',   label: 'Vignette',   min: -100, max: 100 },
+];
+const GEO = [
+  { key: 'angle', label: 'Straighten', min: -45, max: 45, step: 0.1, unit: '°' },
+  { key: 'vert',  label: 'Vertical',   min: -100, max: 100, tip: 'Perspective: stretch the top or the bottom of the photo' },
+  { key: 'horz',  label: 'Horizontal', min: -100, max: 100, tip: 'Perspective: stretch the left or the right side of the photo' },
+];
+const ZERO_ADJ = Object.fromEntries(ADJ.map(a => [a.key, 0]));
+const defaultEdit = () => ({
+  rot: 0, flipH: false, flipV: false, angle: 0, vert: 0, horz: 0,
+  crop: { x: 0, y: 0, w: 1, h: 1 }, shape: 'free', adj: { ...ZERO_ADJ },
+});
+function normEdit(e) {
+  const d = defaultEdit();
+  return e ? { ...d, ...e, crop: { ...d.crop, ...e.crop }, adj: { ...d.adj, ...e.adj } } : d;
+}
+const clone = o => JSON.parse(JSON.stringify(o));
+
+const state = {
+  id: null, name: '', img: null, blob: null,
+  sw: 0, sh: 0,                   // size of the stored (unedited) photo
+  w: 0, h: 0,                     // size of the edited photo; annotations live in this space
+  edit: defaultEdit(), items: [], selId: null, tool: 'line', size: 'M',
+  color: localStorage.getItem('pm.color') || 'white',
+  unit: localStorage.getItem('pm.unit') ?? 'cm',
+  kind: localStorage.getItem('pm.kind') || 'arrow',   // shape used by the Draw tool
+  ends: localStorage.getItem('pm.ends') || 'dot',     // ends of new measurement lines
+  head: localStorage.getItem('pm.head') || 'M',       // size of those ends
+};
+const HEADS = { S: 0.7, M: 1, L: 1.5 };
+const view = { s: 1, x: 0, y: 0, fit: true, cw: 0, ch: 0 };
+let D = { w: 0, h: 0 };           // size of what is on screen (the uncropped frame while cropping)
+let history = [], hIndex = -1;
+let cropReturn = { tool: 'line', hIndex: 0 };   // where Apply / Cancel go back to
+let op = null, spaceDown = false, glDirty = false, sliderActive = false, comparing = false;
+const pointers = new Map();
+
+/* ---------- small helpers ---------- */
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+function segDist(p, a, b) {
+  const vx = b.x - a.x, vy = b.y - a.y, l2 = vx * vx + vy * vy;
+  const t = l2 ? clamp(((p.x - a.x) * vx + (p.y - a.y) * vy) / l2, 0, 1) : 0;
+  return Math.hypot(p.x - (a.x + vx * t), p.y - (a.y + vy * t));
+}
+const selected = () => state.items.find(i => i.id === state.selId) || null;
+const toImg = p => ({ x: (p.x - view.x) / view.s, y: (p.y - view.y) / view.s });
+const toScr = p => ({ x: p.x * view.s + view.x, y: p.y * view.s + view.y });
+const isAnno = () => state.tool === 'line' || state.tool === 'draw' || state.tool === 'label';
+
+let toastTimer;
+function toast(msg, ms = 2800) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms);
+}
+
+/* ---------- geometry: edited pixel -> stored photo pixel ---------- */
+// 3x3 matrices, row-major, acting on column vectors [x, y, 1]
+function mul(a, b) {
+  const r = new Array(9);
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++)
+    r[i * 3 + j] = a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j];
+  return r;
+}
+function inv(m) {
+  const [a, b, c, d, e, f, g, h, i] = m;
+  const det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+  return [(e * i - f * h) / det, (c * h - b * i) / det, (b * f - c * e) / det,
+          (f * g - d * i) / det, (a * i - c * g) / det, (c * d - a * f) / det,
+          (d * h - e * g) / det, (b * g - a * h) / det, (a * e - b * d) / det];
+}
+function apply(m, x, y) {
+  const w = m[6] * x + m[7] * y + m[8];
+  return { x: (m[0] * x + m[1] * y + m[2]) / w, y: (m[3] * x + m[4] * y + m[5]) / w };
+}
+function homography(src, dst) {    // maps 4 src points onto 4 dst points
+  const A = [];
+  for (let i = 0; i < 4; i++) {
+    const [x, y] = src[i], [u, v] = dst[i];
+    A.push([x, y, 1, 0, 0, 0, -u * x, -u * y, u]);
+    A.push([0, 0, 0, x, y, 1, -v * x, -v * y, v]);
+  }
+  for (let c = 0; c < 8; c++) {
+    let p = c;
+    for (let r = c + 1; r < 8; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+    [A[c], A[p]] = [A[p], A[c]];
+    for (let r = 0; r < 8; r++) {
+      if (r === c) continue;
+      const f = A[r][c] / A[c][c];
+      for (let k = c; k < 9; k++) A[r][k] -= f * A[c][k];
+    }
+  }
+  return [...A.map((row, i) => row[8] / row[i]), 1];
+}
+const frameDims = e => e.rot % 2 ? { fw: state.sh, fh: state.sw } : { fw: state.sw, fh: state.sh };
+function outDims(e) {
+  const { fw, fh } = frameDims(e);
+  const W = Math.max(1, Math.round(e.crop.w * fw));
+  return { W, H: e.shape === 'free' ? Math.max(1, Math.round(e.crop.h * fh)) : W };
+}
+// Order applied to the photo: quarter turns + flips -> perspective -> straighten -> crop.
+function editMatrix(e) {
+  const { fw, fh } = frameDims(e);
+  const T = [1, 0, e.crop.x * fw, 0, 1, e.crop.y * fh, 0, 0, 1];
+  // straighten: rotate about the centre, scaled up just enough that no empty corners show
+  const th = e.angle * Math.PI / 180, a = Math.abs(th);
+  const s = Math.cos(a) + Math.max(fw / fh, fh / fw) * Math.sin(a);
+  const co = Math.cos(th) / s, si = Math.sin(th) / s, cx = fw / 2, cy = fh / 2;
+  const R = [co, si, cx - co * cx - si * cy, -si, co, cy + si * cx - co * cy, 0, 0, 1];
+  // perspective: the frame samples from a trapezoid inside the photo, which stretches one side
+  const v = e.vert / 100, h = e.horz / 100, K = 0.3, ax = Math.abs(v) * K * fw, ay = Math.abs(h) * K * fh;
+  const q = [[0, 0], [fw, 0], [fw, fh], [0, fh]];
+  if (v > 0) { q[0][0] += ax; q[1][0] -= ax; } else if (v < 0) { q[3][0] += ax; q[2][0] -= ax; }
+  if (h > 0) { q[0][1] += ay; q[3][1] -= ay; } else if (h < 0) { q[1][1] += ay; q[2][1] -= ay; }
+  const P = homography([[0, 0], [fw, 0], [fw, fh], [0, fh]], q);
+  const F = [e.flipH ? -1 : 1, 0, e.flipH ? fw : 0, 0, e.flipV ? -1 : 1, e.flipV ? fh : 0, 0, 0, 1];
+  const Q = [[1, 0, 0, 0, 1, 0, 0, 0, 1], [0, 1, 0, -1, 0, fw, 0, 0, 1],
+             [-1, 0, fw, 0, -1, fh, 0, 0, 1], [0, -1, fh, 1, 0, 0, 0, 0, 1]][e.rot];
+  return mul(Q, mul(F, mul(P, mul(R, T))));
+}
+const geoKey = e => JSON.stringify([e.rot, e.flipH, e.flipV, e.angle, e.vert, e.horz, e.crop, e.shape]);
+const frameKey = e => JSON.stringify({ ...e, crop: 0, shape: 0 });
+
+// Swap in a new edit. Measurements are moved so they stay on the same spot of the photo.
+function applyEdit(ne) {
+  const old = state.edit;
+  if (geoKey(old) !== geoKey(ne)) {
+    const M = editMatrix(old), Ni = inv(editMatrix(ne));
+    const map = (x, y) => { const p = apply(M, x, y); return apply(Ni, p.x, p.y); };
+    for (const it of state.items) {
+      if (it.points) {
+        for (let i = 0; i < it.points.length; i += 2) {
+          const a = map(it.points[i], it.points[i + 1]); it.points[i] = a.x; it.points[i + 1] = a.y;
+        }
+      } else if ('x1' in it) {
+        const a = map(it.x1, it.y1), b = map(it.x2, it.y2);
+        it.x1 = a.x; it.y1 = a.y; it.x2 = b.x; it.y2 = b.y;
+      } else { const a = map(it.x, it.y); it.x = a.x; it.y = a.y; }
+    }
+  }
+  const cropOnly = state.tool === 'crop' && frameKey(old) === frameKey(ne);
+  state.edit = ne;
+  const { W, H } = outDims(ne); state.w = W; state.h = H;
+  if (!cropOnly) glDirty = true;
+  invalidate();
+}
+function rotated(e, q) {          // q: 1 = right, -1 = left, 2 = half turn
+  const n = clone(e), c = e.crop;
+  n.rot = ((e.rot + (e.flipH !== e.flipV ? -q : q)) % 4 + 4) % 4;
+  if (q === 1) { n.crop = { x: 1 - c.y - c.h, y: c.x, w: c.h, h: c.w }; n.vert = e.horz; n.horz = -e.vert; }
+  else if (q === -1) { n.crop = { x: c.y, y: 1 - c.x - c.w, w: c.h, h: c.w }; n.vert = -e.horz; n.horz = e.vert; }
+  else { n.crop = { x: 1 - c.x - c.w, y: 1 - c.y - c.h, w: c.w, h: c.h }; n.vert = -e.vert; n.horz = -e.horz; }
+  return n;
+}
+function flipped(e, horizontal) {
+  const n = clone(e), c = e.crop;
+  n.angle = -e.angle;
+  if (horizontal) { n.flipH = !e.flipH; n.crop.x = 1 - c.x - c.w; n.horz = -e.horz; }
+  else { n.flipV = !e.flipV; n.crop.y = 1 - c.y - c.h; n.vert = -e.vert; }
+  return n;
+}
+function squareCrop(e) {
+  const { fw, fh } = frameDims(e), c = e.crop, w = c.w * fw, h = c.h * fh, s = Math.min(w, h);
+  return { x: (c.x * fw + (w - s) / 2) / fw, y: (c.y * fh + (h - s) / 2) / fh, w: s / fw, h: s / fh };
+}
+function cropRectPx() {
+  const { fw, fh } = frameDims(state.edit), c = state.edit.crop;
+  const w = c.w * fw;
+  return { x: c.x * fw, y: c.y * fh, w, h: state.edit.shape === 'free' ? c.h * fh : w };
+}
+function setCropPx(r) {
+  const { fw, fh } = frameDims(state.edit), ne = clone(state.edit);
+  ne.crop = { x: r.x / fw, y: r.y / fh, w: r.w / fw, h: r.h / fh };
+  applyEdit(ne);
+}
+
+/* ---------- WebGL renderer (edits are applied on the GPU) ---------- */
+const glCanvas = document.createElement('canvas');
+let gl = null, glProg = null, glTex = null, glMax = MAX_SIDE, U = {};
+const VS = `attribute vec2 a_pos; varying vec2 v_uv;
+void main() { v_uv = a_pos; gl_Position = vec4(a_pos.x * 2.0 - 1.0, 1.0 - a_pos.y * 2.0, 0.0, 1.0); }`;
+const FS = `#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+varying vec2 v_uv;
+uniform sampler2D u_tex;
+uniform mat3 u_m;
+uniform vec2 u_src, u_out;
+uniform float u_circle, u_exposure, u_brightness, u_contrast, u_highlights, u_shadows,
+              u_saturation, u_warmth, u_tint, u_sharpness, u_vignette;
+const vec3 LUM = vec3(0.2126, 0.7152, 0.0722);
+vec3 tex(vec2 p) { return texture2D(u_tex, p / u_src).rgb; }
+void main() {
+  vec2 px = v_uv * u_out;
+  vec3 q = u_m * vec3(px, 1.0);
+  vec2 p = q.xy / q.z;
+  vec3 c = tex(p);
+  if (u_sharpness > 0.0) {
+    vec3 b = (tex(p + vec2(1.0, 0.0)) + tex(p - vec2(1.0, 0.0)) + tex(p + vec2(0.0, 1.0)) + tex(p - vec2(0.0, 1.0))) * 0.25;
+    c += (c - b) * u_sharpness * 2.5;
+  }
+  c *= exp2(u_exposure * 1.5);
+  c *= vec3(1.0 + u_warmth * 0.15, 1.0 + u_warmth * 0.03, 1.0 - u_warmth * 0.15);
+  c *= vec3(1.0 + u_tint * 0.07, 1.0 - u_tint * 0.1, 1.0 + u_tint * 0.07);
+  c = clamp(c, 0.0, 1.0);
+  float L = dot(c, LUM);
+  c += u_shadows * 0.35 * (1.0 - smoothstep(0.0, 0.6, L)) + u_highlights * 0.35 * smoothstep(0.4, 1.0, L);
+  c = clamp(c, 0.0, 1.0);
+  c = pow(c, vec3(exp2(-u_brightness * 0.8)));
+  c = (c - 0.5) * exp2(u_contrast * 0.9) + 0.5;
+  L = dot(c, LUM);
+  c = mix(vec3(L), c, 1.0 + u_saturation);
+  c *= 1.0 - u_vignette * 0.8 * smoothstep(0.2, 0.75, length(v_uv - 0.5));
+  c = clamp(c, 0.0, 1.0);
+  float a = 1.0;
+  if (u_circle > 0.5) a = clamp(u_out.x * 0.5 - length(px - u_out * 0.5) + 0.5, 0.0, 1.0);
+  gl_FragColor = vec4(c * a, a);
+}`;
+function initGL() {
+  try {
+    const opts = { preserveDrawingBuffer: true, premultipliedAlpha: true, antialias: false, alpha: true };
+    gl = glCanvas.getContext('webgl', opts) || glCanvas.getContext('experimental-webgl', opts);
+    if (!gl) return false;
+    const sh = (type, src) => {
+      const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+      return s;
+    };
+    glProg = gl.createProgram();
+    gl.attachShader(glProg, sh(gl.VERTEX_SHADER, VS));
+    gl.attachShader(glProg, sh(gl.FRAGMENT_SHADER, FS));
+    gl.linkProgram(glProg);
+    if (!gl.getProgramParameter(glProg, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(glProg));
+    gl.useProgram(glProg);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(glProg, 'a_pos');
+    gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    glTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, glTex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    U = {};
+    for (const n of ['m', 'src', 'out', 'circle', ...ADJ.map(a => a.key)]) U[n] = gl.getUniformLocation(glProg, 'u_' + n);
+    const vp = gl.getParameter(gl.MAX_VIEWPORT_DIMS);
+    glMax = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), vp[0], vp[1], MAX_SIDE);
+    return true;
+  } catch (err) {
+    console.error(err); gl = null; return false;
+  }
+}
+function uploadSource(src) {
+  let s = src;
+  if (Math.max(src.width, src.height) > glMax) {
+    const k = glMax / Math.max(src.width, src.height), c = document.createElement('canvas');
+    c.width = Math.round(src.width * k); c.height = Math.round(src.height * k);
+    c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+    s = c;
+  }
+  gl.bindTexture(gl.TEXTURE_2D, glTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, s);
+}
+// frameMode: show the whole rotated photo (used while cropping). Returns the logical size drawn.
+function renderGL(frameMode, reduced) {
+  const e = frameMode ? { ...state.edit, crop: { x: 0, y: 0, w: 1, h: 1 }, shape: 'free' } : state.edit;
+  const { W, H } = outDims(e);
+  const k = Math.min(1, Math.min(glMax, reduced ? PREVIEW_SIDE : MAX_SIDE) / Math.max(W, H));
+  const pw = Math.max(1, Math.round(W * k)), ph = Math.max(1, Math.round(H * k));
+  if (glCanvas.width !== pw) glCanvas.width = pw;
+  if (glCanvas.height !== ph) glCanvas.height = ph;
+  gl.viewport(0, 0, pw, ph);
+  gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+  const m = editMatrix(e), adj = comparing ? ZERO_ADJ : e.adj;
+  gl.uniformMatrix3fv(U.m, false, [m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]]);
+  gl.uniform2f(U.src, state.sw, state.sh);
+  gl.uniform2f(U.out, W, H);
+  gl.uniform1f(U.circle, e.shape === 'circle' ? 1 : 0);
+  for (const a of ADJ) gl.uniform1f(U[a.key], (adj[a.key] || 0) / 100);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  return { w: W, h: H };
+}
+// Run fn while the GL canvas holds the finished (cropped) photo at full size.
+function withOutput(fn) {
+  if (!gl) return fn();
+  let d = renderGL(false, false);
+  try { return fn(); }
+  finally {
+    if (state.tool === 'crop' || sliderActive || comparing) d = renderGL(state.tool === 'crop', sliderActive);
+    glDirty = false; setD(d.w, d.h); invalidate();
+  }
+}
+glCanvas.addEventListener('webglcontextlost', e => e.preventDefault());
+glCanvas.addEventListener('webglcontextrestored', async () => {
+  initGL();
+  if (state.blob) {
+    try { const src = await decode(state.blob); uploadSource(src); if (src.close) src.close(); }
+    catch (err) { console.error(err); }
+  }
+  glDirty = true; invalidate();
+});
+
+/* ---------- storage (IndexedDB) ---------- */
+let dbPromise, storageWarned = false;
+function db() {
+  return dbPromise ||= new Promise((res, rej) => {
+    const r = indexedDB.open('photo-measure', 2);
+    r.onupgradeneeded = () => {
+      const have = r.result.objectStoreNames;
+      if (!have.contains('projects')) r.result.createObjectStore('projects', { keyPath: 'id' });  // edits, annotations + thumbnail
+      if (!have.contains('photos')) r.result.createObjectStore('photos', { keyPath: 'id' });      // the unedited photo
+      if (!have.contains('exports')) r.result.createObjectStore('exports', { keyPath: 'id' });    // last finished image
+    };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+async function tx(stores, mode, fn) {
+  const d = await db();
+  return new Promise((res, rej) => {
+    const t = d.transaction(stores, mode);
+    let rq;
+    t.oncomplete = () => res(rq ? rq.result : undefined);
+    t.onerror = () => rej(t.error);
+    t.onabort = () => rej(t.error || new Error('Storage transaction aborted'));
+    rq = fn(t);
+  });
+}
+const allProjects = async () =>
+  ((await tx(['projects'], 'readonly', t => t.objectStore('projects').getAll())) || [])
+    .sort((a, b) => b.updated - a.updated);
+
+let saveTimer = null, dirty = false;
+function scheduleSave() {
+  dirty = true;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => { persist(false); }, 400);
+}
+async function flush() {
+  clearTimeout(saveTimer);
+  if (dirty) await persist(false);
+}
+async function persist(withPhoto) {
+  if (!state.id || !state.img) return;
+  dirty = false;
+  const meta = {
+    id: state.id, name: state.name, size: state.size, w: state.w, h: state.h, sw: state.sw, sh: state.sh,
+    edit: clone(state.edit), items: clone(state.items), updated: Date.now(), exportUri: state.exportUri || '',
+    thumb: withOutput(() => renderTo(360, '#1f1f22')).toDataURL('image/jpeg', 0.7),
+  };
+  const photo = withPhoto ? { id: state.id, blob: state.blob } : null;
+  try {
+    await tx(photo ? ['projects', 'photos'] : ['projects'], 'readwrite', t => {
+      t.objectStore('projects').put(meta);
+      if (photo) t.objectStore('photos').put(photo);
+    });
+  } catch (err) {
+    console.error(err);
+    if (!storageWarned) { storageWarned = true; toast('Could not save to this browser. Use Save image to keep your work.'); }
+  }
+}
+
+/* ---------- loading photos ---------- */
+async function decode(blob) {
+  try { return await createImageBitmap(blob); } catch (e) { /* fall through to <img> */ }
+  return new Promise((res, rej) => {
+    const im = new Image(), u = URL.createObjectURL(blob);
+    im.onload = () => { URL.revokeObjectURL(u); res(im); };
+    im.onerror = () => { URL.revokeObjectURL(u); rej(new Error('decode failed')); };
+    im.src = u;
+  });
+}
+function defaultName() {
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  return `Photo ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}.${p(d.getMinutes())}`;
+}
+let busyCount = 0;
+function busy(on, msg) {
+  busyCount = Math.max(0, busyCount + (on ? 1 : -1));
+  if (msg) $('busyMsg').textContent = msg;
+  $('busy').hidden = !busyCount;
+}
+const nextFrame = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
+// Encode a canvas. The async canvas.toBlob / convertToBlob sit waiting ~4 s on Android WebView before
+// they even start, while the synchronous toDataURL takes well under a second for a 12 MP photo.
+function canvasToBlob(c, type, quality) {
+  const url = c.toDataURL(type, quality);
+  if (!url.startsWith('data:' + type)) return null;   // that type isn't supported here
+  const bin = atob(url.slice(url.indexOf(',') + 1)), bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type });
+}
+const KEEP_AS_IS = /^image\/(jpeg|png|webp)$/;   // stored unchanged when small enough: no slow re-encode
+async function addPhoto(file, name) {
+  if (!file) return;
+  busy(true, 'Opening photo…');
+  let spinning = true;
+  try {
+    await flush();
+    let src;
+    try { src = await decode(file); } catch (e) { toast('That file could not be opened as an image.'); return; }
+    const sw = src.width, sh = src.height, lim = Math.min(MAX_SIDE, glMax);
+    let img = src, blob = null;
+    if (Math.max(sw, sh) > lim || !KEEP_AS_IS.test(file.type)) {
+      // too big (or a format we'd rather not keep): store a resized JPEG instead, encoded after it's on screen
+      const k = Math.min(1, lim / Math.max(sw, sh)), c = document.createElement('canvas');
+      c.width = Math.round(sw * k); c.height = Math.round(sh * k);
+      const g = c.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(src, 0, 0, c.width, c.height);
+      if (src.close) src.close();
+      img = c;
+    } else blob = file;
+    if (name === undefined) name = (file.name || '').replace(/\.[^.]+$/, '').trim();
+    if (/^(\d+|image|photo)$/i.test(name)) name = '';   // phone pickers often hand over just a number
+    const id = uid();
+    setProject({ id, name: name || defaultName(), items: [], size: 'M' }, img, blob);
+    busy(false); spinning = false;
+    await nextFrame();                                   // let the photo show before the slow parts
+    if (!blob) {
+      blob = canvasToBlob(img, 'image/jpeg', 0.92);
+      if (state.id !== id) return;
+      state.blob = blob;
+    }
+    await persist(true);
+  } finally { if (spinning) busy(false); }
+}
+async function openProject(id) {
+  await flush();
+  busy(true, 'Opening photo…');
+  try {
+    const { meta, photo } = await loadStored(id);
+    setProject(meta, await decode(photo.blob), photo.blob);
+  } catch (e) { console.error(e); toast('That photo could not be loaded.'); }
+  finally { busy(false); }
+}
+async function loadStored(id) {
+  const meta = await tx(['projects'], 'readonly', t => t.objectStore('projects').get(id));
+  const photo = await tx(['photos'], 'readonly', t => t.objectStore('photos').get(id));
+  if (!meta || !photo) throw new Error('missing');
+  return { meta, photo };
+}
+function setProject(meta, src, blob) {
+  Object.assign(state, {
+    id: meta.id, name: meta.name, items: meta.items || [], size: SIZES[meta.size] ? meta.size : 'M', exportUri: meta.exportUri || '',
+    blob, sw: src.width, sh: src.height, selId: null, edit: gl ? normEdit(meta.edit) : defaultEdit(),
+  });
+  if (gl) {
+    uploadSource(src); state.img = glCanvas;
+    if (src.close) src.close();
+  } else {
+    state.img = src;
+    if (!isAnno()) state.tool = 'line';
+  }
+  const { W, H } = outDims(state.edit); state.w = W; state.h = H;
+  history = [snapshot()]; hIndex = 0; dirty = false; op = null;
+  $('gallery').hidden = true;
+  D = { w: 0, h: 0 }; view.fit = true; glDirty = true;
+  syncUI();          // shows the bottom panel, which changes the stage size...
+  resize();          // ...so measure again; the first paint fits the photo
+}
+function closeProject() {
+  Object.assign(state, { id: null, name: '', exportUri: '', img: null, blob: null, w: 0, h: 0, items: [], selId: null, edit: defaultEdit() });
+  history = []; hIndex = -1; dirty = false; D = { w: 0, h: 0 };
+  syncUI(); invalidate();
+}
+
+/* ---------- history (covers measurements and photo edits) ---------- */
+const snapshot = () => JSON.stringify({ items: state.items, edit: state.edit });
+function commit() {
+  const s = snapshot();
+  if (history[hIndex] === s) return;
+  history.length = hIndex + 1; history.push(s); hIndex++;
+  if (history.length > 150) { history.shift(); hIndex--; }
+  scheduleSave(); syncUI();
+}
+function restore() {
+  const s = JSON.parse(history[hIndex]);
+  state.items = s.items; state.edit = normEdit(s.edit);
+  const { W, H } = outDims(state.edit); state.w = W; state.h = H;
+  if (!selected()) state.selId = null;
+  glDirty = true;
+  scheduleSave(); syncUI(); invalidate();
+}
+const undo = () => { if (hIndex > 0) { hIndex--; restore(); } };
+const redo = () => { if (hIndex < history.length - 1) { hIndex++; restore(); } };
+
+/* ---------- drawing ---------- */
+const FONT = px => `600 ${px}px system-ui, -apple-system, "Helvetica Neue", "Segoe UI", Arial, sans-serif`;
+// One "unit" is a pixel on a 1280px-tall photo, so annotations look the same on any resolution.
+const unit = () => Math.max(state.w, state.h) / 1280 * SIZES[state.size];
+function normAng(a) {            // keep text upright; vertical lines read bottom-to-top
+  if (a >= Math.PI / 2) a -= Math.PI;
+  if (a < -Math.PI / 2) a += Math.PI;
+  return a;
+}
+function labelGeom(g, it, u, placeholder) {
+  if (it.type !== 'line' && it.type !== 'label') return null;
+  const text = (it.text || '').trim() || placeholder || '';
+  if (!text) return null;
+  g.font = FONT(15 * u);
+  const h = 27 * u, w = Math.max(h * 1.3, g.measureText(text).width + 20 * u);
+  if (it.type === 'line') {
+    return { text, w, h, cx: it.x1 + (it.x2 - it.x1) * it.t, cy: it.y1 + (it.y2 - it.y1) * it.t,
+             ang: normAng(Math.atan2(it.y2 - it.y1, it.x2 - it.x1)) };
+  }
+  return { text, w, h, cx: it.x, cy: it.y, ang: 0 };
+}
+function pill(g, x, y, w, h) {
+  const r = h / 2;
+  g.beginPath();
+  if (g.roundRect) g.roundRect(x, y, w, h, r);
+  else { g.arc(x + r, y + r, r, Math.PI / 2, Math.PI * 1.5); g.arc(x + w - r, y + r, r, -Math.PI / 2, Math.PI / 2); g.closePath(); }
+}
+// px = canvas pixels per image pixel (shadows ignore the canvas transform, so they need it)
+function drawItem(g, it, u, editing, px) {
+  const c = COLORS[it.color] || COLORS.white;
+  g.save();
+  g.shadowColor = 'rgba(0,0,0,.4)'; g.shadowBlur = 4 * u * px; g.shadowOffsetY = 1 * u * px;
+  if (it.type === 'line') {
+    g.strokeStyle = c.line; g.fillStyle = c.line; g.lineWidth = 3 * u; g.lineCap = 'round'; g.lineJoin = 'round';
+    drawEnds(g, it, u);
+  } else if (it.type === 'shape' || it.type === 'pen') {
+    g.strokeStyle = c.line; g.fillStyle = c.line; g.lineWidth = 3 * u; g.lineCap = 'round'; g.lineJoin = 'round';
+    const arrow = it.kind === 'arrow', ang = Math.atan2(it.y2 - it.y1, it.x2 - it.x1);
+    const hl = arrow ? Math.min(17 * u, Math.hypot(it.x2 - it.x1, it.y2 - it.y1) * 0.6) : 0;
+    g.beginPath();
+    if (it.type === 'pen') tracePen(g, it.points);
+    else if (it.kind === 'rect') g.rect(Math.min(it.x1, it.x2), Math.min(it.y1, it.y2), Math.abs(it.x2 - it.x1), Math.abs(it.y2 - it.y1));
+    else if (it.kind === 'ellipse') g.ellipse((it.x1 + it.x2) / 2, (it.y1 + it.y2) / 2, Math.abs(it.x2 - it.x1) / 2, Math.abs(it.y2 - it.y1) / 2, 0, 0, TAU);
+    else { g.moveTo(it.x1, it.y1); g.lineTo(it.x2 - Math.cos(ang) * hl * 0.7, it.y2 - Math.sin(ang) * hl * 0.7); }
+    g.stroke();
+    if (arrow && hl) {
+      g.beginPath(); g.moveTo(it.x2, it.y2);
+      g.lineTo(it.x2 - hl * Math.cos(ang - 0.45), it.y2 - hl * Math.sin(ang - 0.45));
+      g.lineTo(it.x2 - hl * Math.cos(ang + 0.45), it.y2 - hl * Math.sin(ang + 0.45));
+      g.closePath(); g.fill();
+    }
+  } else if (it.type === 'step') {
+    g.fillStyle = c.fill; g.beginPath(); g.arc(it.x, it.y, STEP_R * u, 0, TAU); g.fill();
+    g.shadowColor = 'transparent';
+    const t = (it.text || '').trim();
+    if (t) {
+      g.fillStyle = c.text; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.font = FONT((t.length > 2 ? 10 : 15) * u); g.fillText(t, it.x, it.y + 0.8 * u);
+    }
+  }
+  const L = labelGeom(g, it, u, editing && it.type === 'label' ? 'Label' : '');
+  if (L) {
+    g.translate(L.cx, L.cy); g.rotate(L.ang);
+    if (!(it.text || '').trim()) g.globalAlpha = 0.55;
+    g.fillStyle = c.fill; pill(g, -L.w / 2, -L.h / 2, L.w, L.h); g.fill();
+    g.shadowColor = 'transparent';
+    g.fillStyle = c.text; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = FONT(15 * u);
+    g.fillText(L.text, 0, 0.8 * u);
+  }
+  g.restore();
+}
+function clipToPhoto(g) {
+  g.beginPath();
+  if (state.edit.shape === 'circle') g.arc(state.w / 2, state.h / 2, state.w / 2, 0, TAU);
+  else g.rect(0, 0, state.w, state.h);
+  g.clip();
+}
+const STEP_R = 14;
+function drawEnds(g, it, u) {      // measurement line with dots, arrows, open arrows or arrows + stripe
+  const ends = it.ends || 'dot', k = HEADS[it.head] || 1;
+  const dx = it.x2 - it.x1, dy = it.y2 - it.y1, len = Math.hypot(dx, dy) || 1e-6, ux = dx / len, uy = dy / len;
+  if (ends === 'dot') {
+    g.beginPath(); g.moveTo(it.x1, it.y1); g.lineTo(it.x2, it.y2); g.stroke();
+    g.beginPath(); g.arc(it.x1, it.y1, 5 * u * k, 0, TAU); g.fill();
+    g.beginPath(); g.arc(it.x2, it.y2, 5 * u * k, 0, TAU); g.fill();
+    return;
+  }
+  const hl = Math.min(13 * u * k, len * 0.4), hw = hl * (ends === 'open' ? 0.6 : 0.45);
+  const inset = ends === 'open' ? 0 : hl * 0.8;   // stop the shaft inside filled heads so the tips stay sharp
+  g.beginPath(); g.moveTo(it.x1 + ux * inset, it.y1 + uy * inset); g.lineTo(it.x2 - ux * inset, it.y2 - uy * inset); g.stroke();
+  for (const [px, py, sgn] of [[it.x1, it.y1, 1], [it.x2, it.y2, -1]]) {
+    const bx = px + ux * hl * sgn, by = py + uy * hl * sgn, nx = -uy * hw, ny = ux * hw;
+    g.beginPath();
+    if (ends === 'open') { g.moveTo(bx + nx, by + ny); g.lineTo(px, py); g.lineTo(bx - nx, by - ny); g.stroke(); }
+    else { g.moveTo(px, py); g.lineTo(bx + nx, by + ny); g.lineTo(bx - nx, by - ny); g.closePath(); g.fill(); }
+    if (ends === 'bar') {
+      const t = hl * 0.9;
+      g.beginPath(); g.moveTo(px - uy * t, py + ux * t); g.lineTo(px + uy * t, py - ux * t); g.stroke();
+    }
+  }
+}
+function tracePen(g, p) {          // smooth curve through the recorded points
+  g.moveTo(p[0], p[1]);
+  for (let i = 2; i < p.length - 2; i += 2) g.quadraticCurveTo(p[i], p[i + 1], (p[i] + p[i + 2]) / 2, (p[i + 1] + p[i + 3]) / 2);
+  g.lineTo(p[p.length - 2], p[p.length - 1]);
+}
+function bbox(it) {
+  if (it.points) {
+    const xs = it.points.filter((_, i) => i % 2 === 0), ys = it.points.filter((_, i) => i % 2 === 1);
+    return { l: Math.min(...xs), r: Math.max(...xs), t: Math.min(...ys), b: Math.max(...ys) };
+  }
+  if ('x1' in it) return { l: Math.min(it.x1, it.x2), r: Math.max(it.x1, it.x2), t: Math.min(it.y1, it.y2), b: Math.max(it.y1, it.y2) };
+  return { l: it.x, r: it.x, t: it.y, b: it.y };
+}
+function handles(s) {             // draggable points of the selected item
+  if (s.type === 'line' || (s.type === 'shape' && (s.kind === 'line' || s.kind === 'arrow')))
+    return [{ x: s.x1, y: s.y1, which: 1 }, { x: s.x2, y: s.y2, which: 2 }];
+  if (s.type === 'shape')
+    return [['x1', 'y1'], ['x2', 'y1'], ['x2', 'y2'], ['x1', 'y2']].map(([cx, cy]) => ({ x: s[cx], y: s[cy], cx, cy }));
+  return [];
+}
+function nextStep() {
+  let n = 0;
+  for (const i of state.items) if (i.type === 'step') n = Math.max(n, parseInt(i.text, 10) || 0);
+  return String(n + 1);
+}
+function renderTo(maxSide, bg) {   // finished photo + annotations on a fresh canvas
+  const k = Math.min(1, maxSide / Math.max(state.w, state.h));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(state.w * k)); c.height = Math.max(1, Math.round(state.h * k));
+  const g = c.getContext('2d');
+  if (bg) { g.fillStyle = bg; g.fillRect(0, 0, c.width, c.height); }
+  g.scale(k, k); g.imageSmoothingQuality = 'high';
+  g.drawImage(state.img, 0, 0, state.w, state.h);
+  clipToPhoto(g);
+  const u = unit();
+  for (const it of state.items) drawItem(g, it, u, false, k);
+  return c;
+}
+
+let raf = 0;
+function invalidate() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; paint(); }); }
+function setD(w, h) { if (D.w !== w || D.h !== h) { D = { w, h }; fitView(); } }
+// Android: switch off the edge back-swipe on drag handles that sit near the left/right screen edge,
+// so grabbing them doesn't trigger Back. (Android allows this for small areas only, which handles are.)
+let lastExclusion = '';
+function syncGestureExclusion() {
+  if (!window.AndroidBridge || !AndroidBridge.setGestureExclusion) return;
+  const pts = [];
+  if (state.img && D.w) {
+    if (state.tool === 'crop') {
+      const r = cropRectPx(), xs = [r.x, r.x + r.w / 2, r.x + r.w], ys = [r.y, r.y + r.h / 2, r.y + r.h];
+      for (const x of xs) for (const y of ys) if (x !== xs[1] || y !== ys[1]) pts.push(toScr({ x, y }));
+    } else {
+      const sel = selected();
+      if (sel) for (const h of handles(sel)) pts.push(toScr(h));
+    }
+  }
+  const c = cv.getBoundingClientRect(), W = window.innerWidth, EDGE = 60, R = 28, rects = [];
+  for (const p of pts) {
+    const x = c.left + p.x, y = c.top + p.y;
+    if (y < c.top - R || y > c.bottom + R) continue;
+    // reach all the way to the screen edge: a finger aiming at the handle can land right on the edge
+    if (x < EDGE) rects.push([0, Math.round(y - R), Math.round(x + R), R * 2]);
+    else if (x > W - EDGE) rects.push([Math.round(x - R), Math.round(y - R), Math.round(W - x + R), R * 2]);
+  }
+  const json = JSON.stringify(rects);
+  if (json !== lastExclusion) { lastExclusion = json; AndroidBridge.setGestureExclusion(json); }
+}
+function paint() {
+  if (state.img && gl && glDirty && !gl.isContextLost()) {
+    glDirty = false;
+    const d = renderGL(state.tool === 'crop', sliderActive);
+    setD(d.w, d.h);
+  } else if (state.img && !gl) setD(state.w, state.h);
+  render();
+  syncGestureExclusion();
+}
+function render() {
+  const dpr = window.devicePixelRatio || 1;
+  // the pixel density changes when the window moves to another screen, without any resize event
+  const bw = Math.max(1, Math.round(view.cw * dpr)), bh = Math.max(1, Math.round(view.ch * dpr));
+  if (cv.width !== bw || cv.height !== bh) { cv.width = bw; cv.height = bh; }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (!state.img || !D.w) return;
+  const u = unit(), px = view.s * dpr, cropping = state.tool === 'crop';
+  const draft = op && ((op.kind === 'new' && op.moved) || op.kind === 'pen') ? op.item : null;
+
+  ctx.save();
+  ctx.translate(view.x, view.y); ctx.scale(view.s, view.s);
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(state.img, 0, 0, D.w, D.h);
+  if (!cropping) {
+    clipToPhoto(ctx);             // anything cropped away stays hidden
+    for (const it of state.items) drawItem(ctx, it, u, isAnno(), px);
+    if (draft) drawItem(ctx, draft, u, true, px);
+  }
+  ctx.restore();
+  if (cropping) { drawCropOverlay(); return; }
+
+  // selection: rings on the endpoints, outline on the label
+  const s = selected();
+  if (s) {
+    ctx.save();
+    ctx.lineWidth = 2.5; ctx.strokeStyle = ACCENT;
+    for (const h of handles(s)) {
+      const e = toScr(h);
+      ctx.beginPath(); ctx.arc(e.x, e.y, 10, 0, TAU); ctx.stroke();
+    }
+    if (s.type === 'step') {
+      const e = toScr(s); ctx.beginPath(); ctx.arc(e.x, e.y, STEP_R * u * view.s + 5, 0, TAU); ctx.stroke();
+    }
+    if (s.type === 'pen' || s.kind === 'ellipse') {
+      const b = bbox(s), a = toScr({ x: b.l, y: b.t }), z = toScr({ x: b.r, y: b.b });
+      ctx.save(); ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]);
+      ctx.strokeRect(a.x - 6, a.y - 6, z.x - a.x + 12, z.y - a.y + 12); ctx.restore();
+    }
+    const L = labelGeom(ctx, s, u, s.type === 'label' ? 'Label' : '');
+    if (L) {
+      const c = toScr({ x: L.cx, y: L.cy }), w = L.w * view.s + 6, h = L.h * view.s + 6;
+      ctx.translate(c.x, c.y); ctx.rotate(L.ang);
+      pill(ctx, -w / 2, -h / 2, w, h); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // magnifier while a finger is dragging an endpoint (the finger hides the spot being aimed at)
+  if (op && op.touch && op.moved && (op.kind === 'new' || op.kind === 'end' || op.kind === 'corner')) {
+    const it = op.kind === 'new' ? op.item : state.items.find(i => i.id === op.id);
+    if (it) {
+      const ip = op.kind === 'corner' ? { x: it[op.cx], y: it[op.cy] }
+        : (op.kind === 'new' || op.which === 2) ? { x: it.x2, y: it.y2 } : { x: it.x1, y: it.y1 };
+      const sp = toScr(ip), R = 58;
+      let lx = sp.x, ly = sp.y - 110;
+      if (ly - R < 6) { ly = sp.y; lx = sp.x + (sp.x < view.cw / 2 ? 125 : -125); }
+      lx = clamp(lx, R + 6, view.cw - R - 6); ly = clamp(ly, R + 6, view.ch - R - 6);
+      const ls = view.s * 2.5;
+      ctx.save();
+      ctx.beginPath(); ctx.arc(lx, ly, R, 0, TAU); ctx.clip();
+      ctx.fillStyle = '#000'; ctx.fillRect(lx - R, ly - R, R * 2, R * 2);
+      ctx.translate(lx, ly); ctx.scale(ls, ls); ctx.translate(-ip.x, -ip.y);
+      ctx.drawImage(state.img, 0, 0, state.w, state.h);
+      for (const o of state.items) if (o !== it) drawItem(ctx, o, u, true, ls * dpr);
+      ctx.restore();
+      ctx.save();
+      ctx.lineWidth = 3; ctx.strokeStyle = '#fff';
+      ctx.beginPath(); ctx.arc(lx, ly, R, 0, TAU); ctx.stroke();
+      ctx.lineWidth = 1.5; ctx.strokeStyle = ACCENT;
+      ctx.beginPath(); ctx.moveTo(lx - 12, ly); ctx.lineTo(lx + 12, ly); ctx.moveTo(lx, ly - 12); ctx.lineTo(lx, ly + 12); ctx.stroke();
+      ctx.restore();
+    }
+  }
+}
+function drawCropOverlay() {
+  const r = cropRectPx(), a = toScr({ x: r.x, y: r.y }), b = toScr({ x: r.x + r.w, y: r.y + r.h });
+  const i0 = toScr({ x: 0, y: 0 }), i1 = toScr({ x: D.w, y: D.h });
+  const w = b.x - a.x, h = b.y - a.y, circle = state.edit.shape === 'circle';
+  const shape = g => {
+    if (circle) { g.moveTo(a.x + w, a.y + h / 2); g.ellipse(a.x + w / 2, a.y + h / 2, w / 2, h / 2, 0, 0, TAU); }
+    else g.rect(a.x, a.y, w, h);
+  };
+  ctx.save();
+  ctx.beginPath(); ctx.rect(i0.x, i0.y, i1.x - i0.x, i1.y - i0.y); shape(ctx);
+  ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fill('evenodd');
+
+  ctx.save();                     // grid: thirds, or a finer grid while straightening
+  ctx.beginPath(); shape(ctx); ctx.clip();
+  const n = sliderActive ? 9 : 3;
+  ctx.strokeStyle = 'rgba(255,255,255,.45)'; ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let k = 1; k < n; k++) {
+    ctx.moveTo(a.x + w * k / n, a.y); ctx.lineTo(a.x + w * k / n, b.y);
+    ctx.moveTo(a.x, a.y + h * k / n); ctx.lineTo(b.x, a.y + h * k / n);
+  }
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
+  ctx.strokeRect(a.x, a.y, w, h);
+  if (circle) { ctx.beginPath(); shape(ctx); ctx.stroke(); }
+  ctx.lineWidth = 4; ctx.lineCap = 'square';
+  const L = Math.min(22, w / 3, h / 3);
+  ctx.beginPath();
+  for (const [x, y, sx, sy] of [[a.x, a.y, 1, 1], [b.x, a.y, -1, 1], [b.x, b.y, -1, -1], [a.x, b.y, 1, -1]]) {
+    ctx.moveTo(x + sx * L, y); ctx.lineTo(x, y); ctx.lineTo(x, y + sy * L);
+  }
+  if (state.edit.shape === 'free') {
+    const mx = a.x + w / 2, my = a.y + h / 2, m = Math.min(12, w / 6, h / 6);
+    ctx.moveTo(mx - m, a.y); ctx.lineTo(mx + m, a.y); ctx.moveTo(mx - m, b.y); ctx.lineTo(mx + m, b.y);
+    ctx.moveTo(a.x, my - m); ctx.lineTo(a.x, my + m); ctx.moveTo(b.x, my - m); ctx.lineTo(b.x, my + m);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+/* ---------- view (zoom / pan) ---------- */
+function fitScale() { const pad = state.tool === 'crop' ? 34 : 14;   // crop handles stay clear of the screen-edge swipe zone
+  return Math.max(0.01, Math.min((view.cw - pad * 2) / D.w, (view.ch - pad * 2) / D.h)); }
+function fitView() {
+  if (!state.img || !D.w) return;
+  const s = fitScale();
+  view.s = s; view.x = (view.cw - D.w * s) / 2; view.y = (view.ch - D.h * s) / 2; view.fit = true;
+}
+const clampScale = s => clamp(s, fitScale(), Math.max(fitScale() * 12, 4));
+function clampView() {
+  const W = D.w * view.s, H = D.h * view.s;
+  view.x = W <= view.cw ? (view.cw - W) / 2 : clamp(view.x, view.cw - W - 40, 40);
+  view.y = H <= view.ch ? (view.ch - H) / 2 : clamp(view.y, view.ch - H - 40, 40);
+}
+function setZoom(ns, pt, ix, iy) {      // put image point (ix, iy) under screen point pt at scale ns
+  ns = clampScale(ns);
+  if (ns <= fitScale() * 1.001) { fitView(); }
+  else { view.s = ns; view.x = pt.x - ix * ns; view.y = pt.y - iy * ns; view.fit = false; clampView(); }
+  syncCursor(); invalidate();
+}
+function zoomAt(pt, f) { const i = toImg(pt); setZoom(view.s * f, pt, i.x, i.y); }
+function resize() {
+  const r = stage.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  view.cw = r.width; view.ch = r.height;
+  cv.width = Math.max(1, Math.round(r.width * dpr)); cv.height = Math.max(1, Math.round(r.height * dpr));
+  if (state.img && D.w) { if (view.fit) fitView(); else { view.s = clampScale(view.s); clampView(); } }
+  paint();
+}
+
+/* ---------- selection & editing ---------- */
+function select(id, focus) {
+  if (state.selId !== id) {
+    // a text label that was never given any text is dropped when you move on
+    const n = state.items.length;
+    state.items = state.items.filter(i => !(i.type === 'label' && !(i.text || '').trim() && i.id !== id));
+    if (state.items.length !== n) commit();
+  }
+  state.selId = id;
+  syncUI(); invalidate();
+  if (focus && id) { txt.focus(); txt.select(); }
+}
+function removeSelected() {
+  if (!selected()) return;
+  state.items = state.items.filter(i => i.id !== state.selId);
+  state.selId = null;
+  commit(); syncUI(); invalidate();
+}
+function setTool(t) {
+  if (t === state.tool) return;
+  if ((t === 'crop' || t === 'adjust') && !gl) { toast('Photo editing needs WebGL, which this browser does not have.'); return; }
+  if (document.activeElement === txt) txt.blur();
+  select(null);
+  if (t === 'crop') cropReturn = { tool: state.tool, hIndex };
+  if (t === 'crop' || state.tool === 'crop') D = { w: 0, h: 0 };   // refit: crop mode leaves a wider margin
+  state.tool = t; op = null; glDirty = true;
+  syncUI(); invalidate();
+}
+function applyCrop() { if (state.tool === 'crop') setTool(cropReturn.tool); }
+function cancelCrop() {
+  if (state.tool !== 'crop') return;
+  const i = Math.min(cropReturn.hIndex, history.length - 1);
+  if (hIndex !== i) { hIndex = i; restore(); }
+  setTool(cropReturn.tool);
+}
+/* Measurements hold only a number; the unit comes from the mm / cm / m buttons. */
+function parseMeasure(text) {
+  const t = (text || '').trim(), m = t.match(/^([\d.,]*)\s*(mm|cm|m)?$/i);
+  return m ? { num: m[1], unit: (m[2] || '').toLowerCase() } : { num: onlyNumber(t), unit: null };
+}
+function onlyNumber(v) {          // digits plus a single decimal point or comma
+  v = v.replace(/[^\d.,]/g, '');
+  const i = v.search(/[.,]/);
+  return i < 0 ? v : v.slice(0, i + 1) + v.slice(i + 1).replace(/[.,]/g, '');
+}
+const lineUnit = it => it.unit !== undefined ? it.unit : (parseMeasure(it.text).unit ?? state.unit);
+const fmtMeasure = (num, unit) => num ? num + (unit ? ' ' + unit : '') : '';
+function syncUnitTag() {          // the unit shown inside the box, after the number
+  const s = selected();
+  $('unitTag').textContent = s && s.type === 'line' ? lineUnit(s) : '';
+}
+function finalText(it) {
+  if (it.type === 'line') return fmtMeasure(parseMeasure(it.text).num.replace(/[.,]$/, ''), lineUnit(it));
+  return (it.text || '').trim();
+}
+function syncCursor() {
+  const t = state.tool;
+  cv.style.cursor = !state.img ? 'default' : t === 'line' || t === 'draw' ? 'crosshair' : t === 'label' ? 'text'
+    : view.fit ? 'default' : 'grab';
+}
+function syncUI() {
+  const has = !!state.img, s = selected(), t = state.tool;
+  $('empty').hidden = has; $('panel').hidden = !has; $('zoom').hidden = !has;
+  $('btnSave').disabled = !has;
+  $('btnSave').hidden = t === 'crop';
+  $('btnCropCancel').hidden = $('btnCropDone').hidden = t !== 'crop';
+  $('btnUndo').disabled = !has || hIndex <= 0;
+  $('btnRedo').disabled = !has || hIndex >= history.length - 1;
+  $('annoPanel').hidden = !isAnno(); $('cropPanel').hidden = t !== 'crop'; $('adjPanel').hidden = t !== 'adjust';
+  $('edit').hidden = !s; $('idle').hidden = !!s;
+  $('btnClear').hidden = !state.items.length;
+  $('hint').textContent = t === 'line' ? 'Drag on the photo to draw a measurement.'
+    : t === 'draw' ? KIND_HINT[state.kind] : 'Tap the photo to place text.';
+  $('kindRow').hidden = t !== 'draw';
+  $('units').hidden = !(t === 'line' || (s && s.type === 'line'));
+  for (const b of $('kinds').children) b.classList.toggle('on', b.dataset.kind === state.kind);
+  const textual = !!s && (s.type === 'line' || s.type === 'label' || s.type === 'step');
+  $('txtWrap').hidden = !textual; $('selHint').hidden = !s || textual;
+  const lineSel = s && s.type === 'line';
+  $('endsRow').hidden = !(t === 'line' || lineSel);
+  for (const b of $('ends').children) b.classList.toggle('on', b.dataset.ends === (lineSel ? s.ends || 'dot' : state.ends));
+  for (const b of $('heads').children) b.classList.toggle('on', b.dataset.head === (lineSel ? s.head || 'M' : state.head));
+  if (textual) {
+    if (document.activeElement !== txt || txt.dataset.id !== s.id)
+      txt.value = s.type === 'line' ? parseMeasure(s.text).num : s.text || '';
+    txt.dataset.id = s.id;
+    txt.inputMode = s.type === 'line' ? 'decimal' : 'text';      // number keypad on phones
+    txt.placeholder = s.type === 'line' ? 'Measurement, e.g. 58' : s.type === 'step' ? 'Step number' : 'Text';
+  } else { txt.dataset.id = ''; }
+  const col = s ? (s.color || 'white') : state.color;
+  for (const b of $('tools').children) {
+    b.classList.toggle('on', b.dataset.tool === t);
+    b.disabled = !gl && (b.dataset.tool === 'crop' || b.dataset.tool === 'adjust');
+  }
+  for (const b of $('units').children) b.classList.toggle('on', b.dataset.unit === (lineSel ? lineUnit(s) : state.unit));
+  for (const b of $('colors').children) b.classList.toggle('on', b.dataset.color === col);
+  for (const b of $('sizes').children) b.classList.toggle('on', b.dataset.size === state.size);
+  for (const b of $('shapes').children) b.classList.toggle('on', b.dataset.shape === state.edit.shape);
+  if (geoSlider) { geoSlider.sync(); adjSlider.sync(); }
+  syncUnitTag();
+  syncCursor();
+}
+
+/* ---------- hit testing & snapping ---------- */
+function hitTest(p, tol) {
+  const u = unit();
+  for (let n = state.items.length - 1; n >= 0; n--) {
+    const it = state.items[n];
+    if (it.type === 'step') { if (dist(p, it) < STEP_R * u + tol * 0.4) return { item: it, part: 'body' }; continue; }
+    if (it.type === 'shape') { if (shapeHit(it, p, tol)) return { item: it, part: 'body' }; continue; }
+    if (it.type === 'pen') {
+      const q = it.points;
+      for (let i = 0; i + 3 < q.length; i += 2)
+        if (segDist(p, { x: q[i], y: q[i + 1] }, { x: q[i + 2], y: q[i + 3] }) < tol * 0.8) return { item: it, part: 'body' };
+      continue;
+    }
+    const L = labelGeom(ctx, it, u, it.type === 'label' ? 'Label' : '');
+    if (L) {
+      const dx = p.x - L.cx, dy = p.y - L.cy, c = Math.cos(-L.ang), s = Math.sin(-L.ang);
+      const lx = dx * c - dy * s, ly = dx * s + dy * c, pad = tol * 0.35;
+      if (Math.abs(lx) <= L.w / 2 + pad && Math.abs(ly) <= L.h / 2 + pad) return { item: it, part: 'label' };
+    }
+    if (it.type === 'line') {
+      const a = { x: it.x1, y: it.y1 }, b = { x: it.x2, y: it.y2 };
+      if (dist(p, a) < tol) return { item: it, part: 'end', pt: a };
+      if (dist(p, b) < tol) return { item: it, part: 'end', pt: b };
+      if (segDist(p, a, b) < tol * 0.8) return { item: it, part: 'line' };
+    }
+  }
+  return null;
+}
+function snap(p, self) {          // endpoints stick to other lines' endpoints so corners meet
+  let best = null, bd = 11 / view.s;
+  for (const i of state.items) {
+    if (i.type !== 'line' || (self && i.id === self.id)) continue;
+    for (const q of [{ x: i.x1, y: i.y1 }, { x: i.x2, y: i.y2 }]) {
+      const d = dist(p, q);
+      if (d < bd) { bd = d; best = q; }
+    }
+  }
+  const r = best || p;
+  return { x: clamp(r.x, 0, state.w), y: clamp(r.y, 0, state.h) };
+}
+const KIND_HINT = {
+  arrow: 'Drag to draw an arrow.', line: 'Drag to draw a line.', rect: 'Drag to draw a rectangle.',
+  ellipse: 'Drag to draw an ellipse.', step: 'Tap to place numbered steps: 1, 2, 3…',
+  pen: 'Draw freehand with your finger or mouse.',
+};
+function shapeHit(it, p, tol) {
+  if (it.kind === 'line' || it.kind === 'arrow') return segDist(p, { x: it.x1, y: it.y1 }, { x: it.x2, y: it.y2 }) < tol * 0.8;
+  const b = bbox(it);
+  if (it.kind === 'rect') {
+    const out = p.x > b.l - tol && p.x < b.r + tol && p.y > b.t - tol && p.y < b.b + tol;
+    const inner = p.x > b.l + tol && p.x < b.r - tol && p.y > b.t + tol && p.y < b.b - tol;
+    return out && !inner;
+  }
+  const rx = Math.max((b.r - b.l) / 2, 1e-6), ry = Math.max((b.b - b.t) / 2, 1e-6);
+  const d = Math.hypot((p.x - (b.l + b.r) / 2) / rx, (p.y - (b.t + b.b) / 2) / ry);
+  return Math.abs(d - 1) * Math.min(rx, ry) < tol;
+}
+const CROP_CURSORS = { n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize', nw: 'nwse-resize',
+                       se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', move: 'move' };
+function cropPart(pt, touch) {    // which part of the crop box is under a screen point
+  const r = cropRectPx(), a = toScr({ x: r.x, y: r.y }), b = toScr({ x: r.x + r.w, y: r.y + r.h });
+  const tol = touch ? 24 : 12;
+  let v = '', h = '';
+  if (pt.x > a.x - tol && pt.x < b.x + tol) {
+    const dt = Math.abs(pt.y - a.y), db = Math.abs(pt.y - b.y);
+    if (Math.min(dt, db) < tol) v = dt <= db ? 'n' : 's';
+  }
+  if (pt.y > a.y - tol && pt.y < b.y + tol) {
+    const dl = Math.abs(pt.x - a.x), dr = Math.abs(pt.x - b.x);
+    if (Math.min(dl, dr) < tol) h = dl <= dr ? 'w' : 'e';
+  }
+  let part = v + h;
+  if (part.length === 1 && state.edit.shape !== 'free') part = '';   // square/circle resize from corners
+  if (!part && pt.x > a.x && pt.x < b.x && pt.y > a.y && pt.y < b.y) part = 'move';
+  return part;
+}
+function cropDrag(p) {
+  const o = op.orig, { fw, fh } = frameDims(state.edit), part = op.part;
+  const dx = p.x - op.startImg.x, dy = p.y - op.startImg.y;
+  const min = Math.min(fw, fh, Math.max(16, 44 / view.s));
+  let r;
+  if (part === 'move') {
+    r = { x: clamp(o.x + dx, 0, fw - o.w), y: clamp(o.y + dy, 0, fh - o.h), w: o.w, h: o.h };
+  } else if (state.edit.shape !== 'free') {   // keep it square: the opposite corner stays put
+    const west = part.includes('w'), north = part.includes('n');
+    const ax = west ? o.x + o.w : o.x, ay = north ? o.y + o.h : o.y;
+    const cx = (west ? o.x : o.x + o.w) + dx, cy = (north ? o.y : o.y + o.h) + dy;
+    const want = Math.max(west ? ax - cx : cx - ax, north ? ay - cy : cy - ay);
+    const most = Math.min(west ? ax : fw - ax, north ? ay : fh - ay);
+    const s = clamp(want, Math.min(min, most), most);
+    r = { x: west ? ax - s : ax, y: north ? ay - s : ay, w: s, h: s };
+  } else {
+    let x1 = o.x, y1 = o.y, x2 = o.x + o.w, y2 = o.y + o.h;
+    if (part.includes('w')) x1 = clamp(x1 + dx, 0, x2 - min);
+    if (part.includes('e')) x2 = clamp(x2 + dx, x1 + min, fw);
+    if (part.includes('n')) y1 = clamp(y1 + dy, 0, y2 - min);
+    if (part.includes('s')) y2 = clamp(y2 + dy, y1 + min, fh);
+    r = { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+  }
+  setCropPx(r);
+}
+
+/* ---------- pointer input ---------- */
+function evPt(e) { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+function newLine(p) {
+  return { id: uid(), type: 'line', x1: p.x, y1: p.y, x2: p.x, y2: p.y, t: 0.5, text: '', color: state.color,
+           ends: state.ends, head: state.head, unit: state.unit };
+}
+function revert(o) {
+  if (!o) return;
+  if (o.kind === 'crop') { if (o.moved) setCropPx(o.orig); return; }
+  if (!o.orig) return;
+  const it = state.items.find(i => i.id === o.id);
+  if (it) Object.assign(it, o.orig);
+}
+const panOp = pt => ({ kind: 'pan', start: pt, x: view.x, y: view.y });
+
+cv.addEventListener('pointerdown', e => {
+  if (!state.img) return;
+  if (document.activeElement === txt) txt.blur();
+  const pt = evPt(e);
+  pointers.set(e.pointerId, pt);
+  try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+
+  if (pointers.size === 2) {                         // second finger: pinch / two-finger pan
+    revert(op);
+    const [a, b] = [...pointers.values()];
+    op = { kind: 'pinch', d: dist(a, b) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, s: view.s, x: view.x, y: view.y };
+    invalidate(); return;
+  }
+  if (pointers.size > 2) return;
+  if (e.button === 1 || (e.button === 0 && spaceDown)) { op = panOp(pt); return; }
+  if (e.button !== 0) return;
+
+  const touch = e.pointerType !== 'mouse';
+  if (state.tool === 'crop') {
+    const part = cropPart(pt, touch);
+    if (part) op = { kind: 'crop', part, start: pt, startImg: toImg(pt), orig: cropRectPx(), touch, moved: false };
+    else if (!view.fit) op = panOp(pt);
+    return;
+  }
+  if (state.tool === 'adjust') { if (!view.fit) op = panOp(pt); return; }
+
+  const tol = (touch ? 20 : 9) / view.s;
+  const p = toImg(pt);
+  const base = { start: pt, startImg: p, touch, moved: false };
+  const sel = selected();
+
+  if (sel) {                                         // handles of the selected item can be dragged
+    let best = null, bd = tol * 1.2;
+    for (const h of handles(sel)) { const d = dist(p, h); if (d < bd) { bd = d; best = h; } }
+    if (best) {
+      op = best.cx ? { ...base, kind: 'corner', cx: best.cx, cy: best.cy, id: sel.id, orig: { ...sel } }
+                   : { ...base, kind: 'end', which: best.which, id: sel.id, orig: { ...sel } };
+      return;
+    }
+  }
+  const cp = { x: clamp(p.x, 0, state.w), y: clamp(p.y, 0, state.h) };
+  if (state.tool === 'draw' && state.kind === 'pen') {
+    select(null);
+    op = { ...base, kind: 'pen', item: { id: uid(), type: 'pen', points: [cp.x, cp.y], color: state.color } };
+    return;
+  }
+  const hit = hitTest(p, tol);
+  if (hit && hit.part === 'end' && state.tool === 'line') {
+    // pressing another line's endpoint starts a new line from that exact corner
+    select(null);
+    op = { ...base, kind: 'new', item: newLine(hit.pt) };
+  } else if (hit) {
+    const was = state.selId === hit.item.id;
+    select(hit.item.id);
+    op = { ...base, kind: hit.part === 'label' && hit.item.type === 'line' ? 'slide' : 'move',
+           id: hit.item.id, orig: { ...hit.item }, was, part: hit.part };
+  } else if (state.tool === 'line') {
+    op = { ...base, kind: 'new', item: newLine(snap(p, null)) };
+  } else if (state.tool === 'draw' && state.kind !== 'step') {
+    op = { ...base, kind: 'new', item: { id: uid(), type: 'shape', kind: state.kind, x1: cp.x, y1: cp.y, x2: cp.x, y2: cp.y, color: state.color } };
+  } else {
+    op = { ...base, kind: 'place' };
+  }
+});
+
+cv.addEventListener('pointermove', e => {
+  if (!pointers.has(e.pointerId)) {
+    if (e.pointerType === 'mouse' && state.tool === 'crop' && state.img && !spaceDown)
+      cv.style.cursor = CROP_CURSORS[cropPart(evPt(e), false)] || (view.fit ? 'default' : 'grab');
+    return;
+  }
+  const pt = evPt(e);
+  pointers.set(e.pointerId, pt);
+  if (!op) return;
+
+  if (op.kind === 'pinch') {
+    if (pointers.size < 2) return;
+    const [a, b] = [...pointers.values()];
+    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    setZoom(op.s * (dist(a, b) || 1) / op.d, mid, (op.mx - op.x) / op.s, (op.my - op.y) / op.s);
+    return;
+  }
+  if (op.kind === 'pan') {
+    view.x = op.x + pt.x - op.start.x; view.y = op.y + pt.y - op.start.y;
+    view.fit = false; clampView(); invalidate(); return;
+  }
+  if (!op.moved && dist(pt, op.start) < (op.touch ? 6 : 3)) return;
+  op.moved = true;
+  const p = toImg(pt);
+  if (op.kind === 'crop') { cropDrag(p); return; }
+  if (op.kind === 'pen') {
+    const q = op.item.points, x = clamp(p.x, 0, state.w), y = clamp(p.y, 0, state.h);
+    if (Math.hypot(x - q[q.length - 2], y - q[q.length - 1]) > 2 / view.s) q.push(x, y);
+    invalidate(); return;
+  }
+  const it = op.kind === 'new' ? op.item : state.items.find(i => i.id === op.id);
+  if (!it) return;
+
+  if (op.kind === 'new') {
+    const sp = snap(p, it); it.x2 = sp.x; it.y2 = sp.y;
+  } else if (op.kind === 'end') {
+    const sp = snap(p, it);
+    if (op.which === 1) { it.x1 = sp.x; it.y1 = sp.y; } else { it.x2 = sp.x; it.y2 = sp.y; }
+  } else if (op.kind === 'corner') {
+    it[op.cx] = clamp(p.x, 0, state.w); it[op.cy] = clamp(p.y, 0, state.h);
+  } else if (op.kind === 'move') {                   // keep the whole item on the photo
+    const o = op.orig, b = bbox(o);
+    const lim = (v, lo, hi) => lo > hi ? v : clamp(v, lo, hi);
+    const dx = lim(p.x - op.startImg.x, -b.l, state.w - b.r), dy = lim(p.y - op.startImg.y, -b.t, state.h - b.b);
+    if (o.points) it.points = o.points.map((v, i) => v + (i % 2 ? dy : dx));
+    else if ('x1' in o) { it.x1 = o.x1 + dx; it.y1 = o.y1 + dy; it.x2 = o.x2 + dx; it.y2 = o.y2 + dy; }
+    else { it.x = o.x + dx; it.y = o.y + dy; }
+  } else if (op.kind === 'slide') {                  // slide the label along its line
+    const o = op.orig, vx = o.x2 - o.x1, vy = o.y2 - o.y1, l2 = vx * vx + vy * vy || 1;
+    const t0 = ((op.startImg.x - o.x1) * vx + (op.startImg.y - o.y1) * vy) / l2;
+    const t1 = ((p.x - o.x1) * vx + (p.y - o.y1) * vy) / l2;
+    it.t = clamp(o.t + t1 - t0, 0.08, 0.92);
+  }
+  invalidate();
+});
+
+function endPointer(e, cancelled) {
+  if (!pointers.has(e.pointerId)) return;
+  pointers.delete(e.pointerId);
+  if (!op) return;
+  if (op.kind === 'pinch') { if (pointers.size < 2) op = null; return; }
+  const o = op; op = null;
+  if (o.kind === 'pan') return;
+  if (cancelled) { revert(o); invalidate(); return; }
+
+  if (o.kind === 'crop') {
+    if (o.moved) commit();
+  } else if (o.kind === 'new') {
+    const a = toScr({ x: o.item.x1, y: o.item.y1 }), b = toScr({ x: o.item.x2, y: o.item.y2 });
+    if (dist(a, b) < 12) select(null);               // just a tap on empty space
+    else { state.items.push(o.item); commit(); select(o.item.id, o.item.type === 'line'); }
+  } else if (o.kind === 'pen') {
+    if (o.item.points.length >= 4) { state.items.push(o.item); commit(); syncUI(); }
+  } else if (o.kind === 'place') {
+    const p = o.startImg;
+    if (!o.moved && p.x >= 0 && p.y >= 0 && p.x <= state.w && p.y <= state.h) {
+      if (state.tool === 'draw') {                   // numbered step; the next tap places the next number
+        const it = { id: uid(), type: 'step', x: p.x, y: p.y, text: nextStep(), color: state.color };
+        state.items.push(it); commit(); select(it.id);
+      } else {
+        const it = { id: uid(), type: 'label', x: p.x, y: p.y, text: '', color: state.color };
+        state.items.push(it); select(it.id, true);
+      }
+    } else select(null);
+  } else if (o.moved) {
+    commit();
+  } else if (o.was && o.part === 'label') {          // second tap on a label edits its text
+    txt.focus(); txt.select();
+  }
+  invalidate();
+}
+cv.addEventListener('pointerup', e => endPointer(e, false));
+cv.addEventListener('pointercancel', e => endPointer(e, true));
+
+cv.addEventListener('wheel', e => {
+  if (!state.img) return;
+  e.preventDefault();
+  if (e.ctrlKey || e.metaKey) zoomAt(evPt(e), Math.exp(-e.deltaY * 0.01));   // pinch on a trackpad
+  else { view.x -= e.deltaX; view.y -= e.deltaY; clampView(); invalidate(); }
+}, { passive: false });
+let gestureScale = 1;             // Safari trackpad pinch
+cv.addEventListener('gesturestart', e => { e.preventDefault(); gestureScale = view.s; });
+cv.addEventListener('gesturechange', e => {
+  e.preventDefault();
+  if (!state.img) return;
+  const pt = evPt(e), i = toImg(pt);
+  setZoom(gestureScale * e.scale, pt, i.x, i.y);
+});
+
+/* ---------- slider panels (crop + adjust) ---------- */
+function setSliderActive(a) {
+  if (sliderActive === a) return;
+  sliderActive = a; glDirty = true; invalidate();
+}
+function makeSlider(root, defs, read, write) {
+  const chips = root.querySelector('.chips'), range = root.querySelector('input[type=range]'), val = root.querySelector('.val');
+  let cur = defs[0].key;
+  for (const d of defs) {
+    const b = document.createElement('button');
+    b.className = 'chip'; b.textContent = d.label; b.dataset.key = d.key; if (d.tip) b.title = d.tip;
+    chips.appendChild(b);
+  }
+  const def = () => defs.find(d => d.key === cur);
+  const fmt = (d, v) => (v > 0 ? '+' : '') + (d.unit ? (+v).toFixed(1) + d.unit : Math.round(v));
+  function paintRange(v) {
+    const d = def(), span = d.max - d.min;
+    const z = (clamp(0, d.min, d.max) - d.min) / span * 100, p = (v - d.min) / span * 100;
+    range.style.setProperty('--lo', Math.min(z, p) + '%');
+    range.style.setProperty('--hi', Math.max(z, p) + '%');
+    val.textContent = fmt(d, v);
+  }
+  function sync() {
+    const d = def(), v = read(cur);
+    for (const b of chips.children) {
+      b.classList.toggle('on', b.dataset.key === cur);
+      b.classList.toggle('set', Math.abs(read(b.dataset.key)) > 1e-6);
+    }
+    range.min = d.min; range.max = d.max; range.step = d.step || 1; range.value = v;
+    paintRange(v);
+  }
+  chips.addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) { cur = b.dataset.key; sync(); } });
+  range.addEventListener('pointerdown', () => setSliderActive(true));
+  for (const ev of ['pointerup', 'pointercancel']) range.addEventListener(ev, () => setSliderActive(false));
+  range.addEventListener('input', () => { const v = +range.value; paintRange(v); write(cur, v, false); });
+  range.addEventListener('change', () => { setSliderActive(false); write(cur, +range.value, true); });
+  val.addEventListener('click', () => { write(cur, 0, true); sync(); });
+  return { sync };
+}
+let geoSlider = null, adjSlider = null;
+geoSlider = makeSlider($('geoCtl'), GEO, k => state.edit[k], (k, v, final) => {
+  if (!state.img) return;
+  const ne = clone(state.edit); ne[k] = v; applyEdit(ne);
+  if (final) commit();
+});
+adjSlider = makeSlider($('adjCtl'), ADJ, k => state.edit.adj[k], (k, v, final) => {
+  if (!state.img) return;
+  const ne = clone(state.edit); ne.adj[k] = v; applyEdit(ne);
+  if (final) commit();
+});
+
+$('cropPanel').addEventListener('click', e => {
+  const b = e.target.closest('button[data-geo], button[data-shape]');
+  if (!b || !state.img) return;
+  const g = b.dataset.geo, shape = b.dataset.shape, cur = state.edit;
+  let ne;
+  if (g === 'left') ne = rotated(cur, -1);
+  else if (g === 'right') ne = rotated(cur, 1);
+  else if (g === 'half') ne = rotated(cur, 2);
+  else if (g === 'flipH') ne = flipped(cur, true);
+  else if (g === 'flipV') ne = flipped(cur, false);
+  else if (g === 'reset') ne = { ...defaultEdit(), adj: clone(cur.adj) };
+  else if (shape) {
+    ne = clone(cur); ne.shape = shape;
+    if (shape !== 'free') ne.crop = squareCrop(ne);
+  }
+  if (!ne) return;
+  applyEdit(ne); commit();
+});
+$('adjReset').onclick = () => {
+  if (!state.img) return;
+  const ne = clone(state.edit); ne.adj = { ...ZERO_ADJ }; applyEdit(ne); commit();
+};
+const btnCompare = $('btnCompare');
+const setCompare = on => { if (comparing !== on) { comparing = on; glDirty = true; invalidate(); } };
+btnCompare.addEventListener('pointerdown', e => { e.preventDefault(); setCompare(true); });
+for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) btnCompare.addEventListener(ev, () => setCompare(false));
+btnCompare.addEventListener('contextmenu', e => e.preventDefault());
+
+/* ---------- measure / label controls ---------- */
+$('tools').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (b) setTool(b.dataset.tool);
+});
+$('kinds').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  state.kind = b.dataset.kind; localStorage.setItem('pm.kind', state.kind);
+  select(null);
+});
+$('btnUndo').onclick = undo;
+$('btnCropDone').onclick = applyCrop;
+$('btnCropCancel').onclick = cancelCrop;
+$('btnRedo').onclick = redo;
+$('btnDel').onclick = removeSelected;
+$('btnClear').onclick = () => {
+  if (!state.items.length) return;
+  state.items = []; state.selId = null;
+  commit(); invalidate();
+  toast('Removed all measurements and labels. Undo brings them back.');
+};
+$('zIn').onclick = () => zoomAt({ x: view.cw / 2, y: view.ch / 2 }, 1.5);
+$('zOut').onclick = () => zoomAt({ x: view.cw / 2, y: view.ch / 2 }, 1 / 1.5);
+$('zFit').onclick = () => { fitView(); syncCursor(); invalidate(); };
+
+// keep the keyboard open when tapping the option buttons while typing
+$('panel').addEventListener('mousedown', e => { if (e.target.closest('button')) e.preventDefault(); });
+
+txt.addEventListener('input', () => {
+  const it = selected(); if (!it) return;
+  if (it.type === 'line') {
+    const unit = lineUnit(it), v = onlyNumber(txt.value);
+    if (v !== txt.value) txt.value = v;              // letters and symbols are dropped as you type
+    it.unit = unit; it.text = fmtMeasure(v, unit);
+  } else it.text = txt.value;
+  syncUnitTag(); scheduleSave(); invalidate();
+});
+txt.addEventListener('blur', () => {
+  const it = state.items.find(i => i.id === txt.dataset.id);
+  if (it) it.text = finalText(it);
+  commit(); syncUI(); invalidate();
+});
+
+$('units').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const it = selected(), line = it && it.type === 'line';
+  const v = (line ? lineUnit(it) : state.unit) === b.dataset.unit ? '' : b.dataset.unit;
+  state.unit = v; localStorage.setItem('pm.unit', v);
+  if (line) {                                        // swap the unit on the selected measurement
+    it.unit = v; it.text = fmtMeasure(parseMeasure(it.text).num, v);
+    if (document.activeElement !== txt) commit(); else scheduleSave();
+  }
+  syncUI(); invalidate();
+});
+$('colors').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  state.color = b.dataset.color; localStorage.setItem('pm.color', state.color);
+  const it = selected();
+  if (it) { it.color = state.color; if (document.activeElement !== txt) commit(); else scheduleSave(); }
+  syncUI(); invalidate();
+});
+for (const [id, key, store] of [['ends', 'ends', 'pm.ends'], ['heads', 'head', 'pm.head']]) {
+  $(id).addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const v = b.dataset[key === 'ends' ? 'ends' : 'head'];
+    state[key] = v; localStorage.setItem(store, v);
+    const it = selected();
+    if (it && it.type === 'line') { it[key] = v; if (document.activeElement !== txt) commit(); else scheduleSave(); }
+    syncUI(); invalidate();
+  });
+}
+$('sizes').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  state.size = b.dataset.size; scheduleSave(); syncUI(); invalidate();
+});
+
+window.addEventListener('keydown', e => {
+  if (about) return;                       // keys belong to the About page while it is open
+  if (e.target === txt) {
+    if (e.key === 'Enter' && !e.isComposing) { txt.blur(); select(null); }
+    else if (e.key === 'Escape') txt.blur();
+    return;
+  }
+  if (e.target.tagName === 'INPUT') return;          // sliders handle their own keys
+  if (!state.img || !$('gallery').hidden) { if (e.key === 'Escape') $('gallery').hidden = true; return; }
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
+  else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
+  else if (e.key === 'Delete' || e.key === 'Backspace') { if (selected()) { e.preventDefault(); removeSelected(); } }
+  else if (state.tool === 'crop' && e.key === 'Enter') { e.preventDefault(); applyCrop(); }
+  else if (state.tool === 'crop' && e.key === 'Escape') cancelCrop();
+  else if (e.key === 'Escape') select(null);
+  else if (e.key === 'Enter' && selected() && !$('txtWrap').hidden) { e.preventDefault(); txt.focus(); txt.select(); }
+  else if (e.key === ' ') { spaceDown = true; e.preventDefault(); }
+});
+window.addEventListener('keyup', e => { if (e.key === ' ') spaceDown = false; });
+
+/* ---------- save as image ---------- */
+// The finished photo (edits + annotations) of the open project, as a file.
+async function exportFile() {
+  const circle = state.edit.shape === 'circle', type = circle ? 'image/png' : 'image/jpeg';
+  const canvas = withOutput(() => renderTo(MAX_SIDE));
+  const blob = canvasToBlob(canvas, type, 0.92);
+  if (!blob) throw new Error('Could not create the image.');
+  const safe = state.name.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'photo';
+  return new File([blob], `${safe} - measured.${circle ? 'png' : 'jpg'}`, { type });
+}
+// Finished images are cached (store 'exports'), so sharing or copying a photo that hasn't changed
+// since it was last saved, shared or copied is instant. The key says what the image was made from.
+const exportKey = meta => JSON.stringify([meta.name, meta.edit, meta.items, meta.size]);
+async function cachedExport(meta) {
+  try {
+    const c = await tx(['exports'], 'readonly', t => t.objectStore('exports').get(meta.id));
+    if (c && c.key === exportKey(meta)) return new File([c.blob], c.name, { type: c.blob.type });
+  } catch (err) { console.error(err); }
+  return null;
+}
+async function cacheExport(meta, file) {
+  try {
+    await tx(['exports'], 'readwrite', t => t.objectStore('exports').put({ id: meta.id, key: exportKey(meta), name: file.name, blob: file }));
+  } catch (err) { console.error(err); }
+}
+const storedMeta = id => tx(['projects'], 'readonly', t => t.objectStore('projects').get(id));
+// Save: write the image out, then close the photo and go back to the photo list.
+$('btnSave').onclick = async () => {
+  if (!state.img) return;
+  if (document.activeElement === txt) txt.blur();
+  busy(true, 'Saving…');
+  let done = false;
+  try {
+    await nextFrame();
+    await flush();
+    const meta = await storedMeta(state.id);
+    const file = (meta && await cachedExport(meta)) || await exportFile();
+    if (meta) cacheExport(meta, file);
+    if (window.AndroidBridge) {                      // Android app: into the gallery, replacing this photo's last save
+      const r = JSON.parse(AndroidBridge.saveImage(await blobToBase64(file), file.name, file.type, state.exportUri || ''));
+      toast(r.msg);
+      if (r.ok) { state.exportUri = r.uri; dirty = true; done = true; }
+    } else {
+      // phones: share sheet (Save Image / Files / WhatsApp ...); computers: normal download
+      let shared = false;
+      if (matchMedia('(pointer: coarse)').matches && navigator.canShare && navigator.canShare({ files: [file] })) {
+        try { await navigator.share({ files: [file] }); shared = done = true; }
+        catch (err) { if (err.name === 'AbortError') return; }
+      }
+      if (!shared) {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(file); a.download = file.name;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 15000);
+        toast('Image saved to your downloads.');
+        done = true;
+      }
+    }
+  } catch (err) { console.error(err); toast(err.message || 'Could not save the image.'); }
+  finally { busy(false); }
+  if (done) { await flush(); closeProject(); showGallery(); }
+};
+
+/* ---------- adding photos ---------- */
+const PASTE_KEYS = /Mac|iPhone|iPad/.test(navigator.userAgent) ? '⌘V' : 'Ctrl+V';
+function blobToBase64(blob) {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(String(r.result).split(',')[1]);
+    r.onerror = () => rej(r.error);
+    r.readAsDataURL(blob);
+  });
+}
+async function pasteFromClipboard() {
+  if (window.AndroidBridge) {                        // Android app reads the clipboard natively
+    const url = AndroidBridge.readClipboardImage();
+    if (!url) { toast('There is no image on the clipboard. Copy a photo first.'); return; }
+    await addPhoto(await (await fetch(url)).blob(), '');
+    return;
+  }
+  if (!navigator.clipboard || !navigator.clipboard.read) {
+    toast(`This browser can't read the clipboard from a button. Press ${PASTE_KEYS} instead.`); return;
+  }
+  try {
+    const items = await navigator.clipboard.read();
+    for (const it of items) {
+      const type = it.types.find(t => t.startsWith('image/'));
+      if (type) { await addPhoto(await it.getType(type), ''); return; }
+    }
+    toast('There is no image on the clipboard. Copy a photo first.');
+  } catch (err) {
+    console.error(err);
+    toast(err.name === 'NotAllowedError' ? `Clipboard access was not allowed. Press ${PASTE_KEYS} instead.`
+                                         : 'Could not read the clipboard.');
+  }
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-add]'); if (!b) return;
+  if (b.dataset.add === 'paste') pasteFromClipboard();
+  else $(b.dataset.add).click();
+});
+for (const id of ['file', 'cam']) {
+  $(id).addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; addPhoto(f); });
+}
+const imageFrom = list => [...(list || [])].find(f => f.type.startsWith('image/'));
+window.addEventListener('dragover', e => { e.preventDefault(); stage.classList.add('drop'); });
+window.addEventListener('dragleave', e => { if (!e.relatedTarget) stage.classList.remove('drop'); });
+window.addEventListener('drop', e => {
+  e.preventDefault(); stage.classList.remove('drop');
+  const f = imageFrom(e.dataTransfer && e.dataTransfer.files);
+  if (f) addPhoto(f);
+});
+window.addEventListener('paste', e => {
+  if (e.target === txt || about) return;
+  const cd = e.clipboardData; if (!cd) return;
+  let f = imageFrom(cd.files);
+  if (!f) {
+    const item = [...(cd.items || [])].find(i => i.kind === 'file' && i.type.startsWith('image/'));
+    f = item && item.getAsFile();
+  }
+  if (f) { e.preventDefault(); addPhoto(f, ''); }
+});
+
+/* ---------- saved photos ---------- */
+// How sharing works here: the Android app hands the photos to WhatsApp itself; phone browsers use the
+// share sheet (WhatsApp is in it); computers copy the photo (or download several) and open WhatsApp,
+// because WhatsApp for Mac/Windows doesn't show up in the computer's share menu.
+const SHARE_MODE = window.AndroidBridge && AndroidBridge.shareToWhatsApp ? 'android'
+  : matchMedia('(pointer: coarse)').matches && navigator.canShare && navigator.share ? 'sheet' : 'desktop';
+const canShare = () => true;
+const SHARE_LABEL = SHARE_MODE === 'sheet' ? 'Share' : 'WhatsApp';
+function openWhatsApp() {
+  const a = document.createElement('a'); a.href = 'whatsapp://'; a.rel = 'noopener';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+async function toPng(file) {
+  if (file.type === 'image/png') return file;
+  const src = await decode(file), c = document.createElement('canvas');
+  c.width = src.width; c.height = src.height;
+  c.getContext('2d').drawImage(src, 0, 0);
+  if (src.close) src.close();
+  const b = canvasToBlob(c, 'image/png');
+  if (!b) throw new Error('Could not copy the image.');
+  return b;
+}
+function downloadFiles(files) {
+  files.forEach((f, i) => setTimeout(() => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(f); a.download = f.name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+  }, i * 250));
+}
+// Computers: one photo goes on the clipboard (the clipboard holds one image), several go to Downloads.
+async function shareDesktop(ids) {
+  const n = ids.length;
+  const progress = i => { $('busyMsg').textContent = `Preparing ${i} of ${n}…`; };
+  if (n === 1 && navigator.clipboard && navigator.clipboard.write && window.ClipboardItem) {
+    // started right away, while the click still counts: browsers only allow copying straight after a tap
+    const png = exportProjects(ids).then(([f]) => toPng(f));
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+      openWhatsApp();
+      toast(`Photo copied. In WhatsApp, open a chat and press ${PASTE_KEYS} to paste it.`, 7000);
+      return true;
+    } catch (err) { console.error(err); await png.catch(() => {}); }   // fall back to a download
+  }
+  const files = await exportProjects(ids, progress);
+  downloadFiles(files);
+  setTimeout(openWhatsApp, files.length * 250 + 300);
+  toast(n === 1 ? 'Photo saved to your Downloads. Drag it into a WhatsApp chat.'
+                : `${n} photos saved to your Downloads. Drag them into a WhatsApp chat.`, 7000);
+  return true;
+}
+let picked = new Set();
+
+// Render the finished images of saved photos, one at a time. Photos other than the open one are
+// swapped in briefly and the open photo is put back afterwards.
+async function exportProjects(ids, onEach) {
+  await flush();
+  const files = new Array(ids.length), todo = [];
+  let done = 0;
+  for (let i = 0; i < ids.length; i++) {
+    const meta = await storedMeta(ids[i]);
+    const hit = meta && await cachedExport(meta);
+    if (hit) { files[i] = hit; if (onEach) onEach(++done); } else todo.push(i);
+  }
+  if (!todo.length) return files;
+  const keepKeys = ['id', 'name', 'exportUri', 'items', 'size', 'edit', 'sw', 'sh', 'w', 'h', 'img', 'blob', 'selId'];
+  const keep = {}; for (const k of keepKeys) keep[k] = state[k];
+  const keepD = D, keepView = { ...view };
+  let swapped = false;
+  // the open photo first, while it's still loaded
+  todo.sort((a, b) => (ids[b] === keep.id) - (ids[a] === keep.id));
+  try {
+    for (const i of todo) {
+      const id = ids[i];
+      const { meta, photo } = await loadStored(id);
+      if (id !== keep.id || !keep.img) {
+        const src = await decode(photo.blob);
+        Object.assign(state, {
+          id: meta.id, name: meta.name, items: meta.items || [], size: SIZES[meta.size] ? meta.size : 'M',
+          sw: src.width, sh: src.height, selId: null, edit: gl ? normEdit(meta.edit) : defaultEdit(), blob: photo.blob,
+        });
+        if (gl) { uploadSource(src); state.img = glCanvas; if (src.close) src.close(); } else state.img = src;
+        const { W, H } = outDims(state.edit); state.w = W; state.h = H;
+        swapped = true;
+      }
+      files[i] = await exportFile();
+      cacheExport(meta, files[i]);
+      if (onEach) onEach(++done);
+    }
+  } finally {
+    Object.assign(state, keep);
+    if (swapped && gl && keep.blob) {
+      try { const src = await decode(keep.blob); uploadSource(src); if (src.close) src.close(); }
+      catch (err) { console.error(err); }
+    }
+    D = keepD; Object.assign(view, keepView); glDirty = true; invalidate();
+  }
+  return files;
+}
+// After leaving a photo, make its finished image in the background so sharing it is instant.
+let warmTimer = 0;
+function warmExport() {
+  clearTimeout(warmTimer);
+  warmTimer = setTimeout(async () => {
+    if (!state.img || !state.id || $('gallery').hidden || !$('busy').hidden) return;
+    const id = state.id;
+    try {
+      await flush();
+      const meta = await storedMeta(id);
+      if (!meta || state.id !== id || await cachedExport(meta)) return;
+      if (!$('busy').hidden || state.id !== id) return;
+      const file = await exportFile();
+      if (state.id === id) cacheExport(meta, file);
+    } catch (err) { console.error(err); }
+  }, 700);
+}
+async function shareProjects(ids) {
+  if (!ids.length) return false;
+  const n = ids.length;
+  busy(true, n === 1 ? 'Preparing photo…' : `Preparing ${n} photos…`);
+  try {
+    if (SHARE_MODE === 'desktop') return await shareDesktop(ids);
+    await nextFrame();
+    if (SHARE_MODE === 'android') {
+      AndroidBridge.shareBegin();
+      // hand the files over one by one, so a big batch never needs one huge string
+      const files = await exportProjects(ids, i => { $('busyMsg').textContent = `Preparing ${i} of ${n}…`; });
+      for (const f of files) {
+        const err = AndroidBridge.shareAdd(await blobToBase64(f), f.name);
+        if (err) throw new Error(err);
+      }
+      const err = AndroidBridge.shareToWhatsApp();
+      if (err) { toast(err); return false; }
+      return true;
+    }
+    const files = await exportProjects(ids, i => { $('busyMsg').textContent = `Preparing ${i} of ${n}…`; });
+    if (navigator.canShare && !navigator.canShare({ files })) { toast('This browser cannot share these images.'); return false; }
+    busy(false);
+    try { await navigator.share({ files }); return true; }
+    catch (err) { if (err.name !== 'AbortError') toast('Could not share the images.'); return false; }
+    finally { busy(true); }
+  } catch (err) { console.error(err); toast(err.message || 'Could not share the images.'); return false; }
+  finally { busy(false); }
+}
+function setSelecting(on) {
+  picked = new Set();
+  $('gallery').classList.toggle('selecting', on);
+  $('selBar').hidden = !on;
+  $('btnSelect').textContent = on ? 'Cancel' : 'Select';
+  $('selShare').textContent = SHARE_LABEL;
+  for (const c of $('grid').querySelectorAll('.card')) c.classList.remove('picked');
+  syncPicked();
+}
+function syncPicked() {
+  const n = picked.size;
+  $('selCount').textContent = n ? `${n} selected` : 'Tap photos to select';
+  $('selShare').disabled = !n;
+  $('selShare').textContent = n ? `${SHARE_LABEL} (${n})` : SHARE_LABEL;
+}
+async function showGallery() {
+  if (document.activeElement === txt) txt.blur();
+  await flush();
+  let list = [];
+  try { list = await allProjects(); } catch (e) { console.error(e); }
+  const grid = $('grid'); grid.textContent = '';
+  if (!list.length) {
+    const d = document.createElement('div'); d.className = 'none';
+    d.textContent = 'No photos yet. Choose or paste a photo to get started.'; grid.appendChild(d);
+  }
+  const sharing = canShare();
+  for (const p of list) {
+    const card = document.createElement('div'); card.className = 'card' + (p.id === state.id ? ' cur' : '');
+    card.dataset.id = p.id;
+    const tick = document.createElement('span'); tick.className = 'tick'; tick.textContent = '✓';
+    const img = document.createElement('img'); img.src = p.thumb; img.alt = '';
+    const meta = document.createElement('div'); meta.className = 'meta';
+    const name = document.createElement('b'); name.textContent = p.name;
+    const n = (p.items || []).length;
+    const sub = document.createElement('small');
+    sub.textContent = `${n} ${n === 1 ? 'item' : 'items'} · ${new Date(p.updated).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`;
+    const acts = document.createElement('div'); acts.className = 'acts';
+    const share = document.createElement('button'); share.className = 'wa'; share.textContent = SHARE_LABEL;
+    share.title = SHARE_MODE === 'sheet' ? 'Share this photo' : 'Send this photo with WhatsApp';
+    const copy = document.createElement('button'); copy.textContent = 'Copy'; copy.title = 'Copy this photo, to paste into any app';
+    const del = document.createElement('button'); del.className = 'del'; del.title = 'Delete'; del.setAttribute('aria-label', 'Delete');
+    del.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
+    if (sharing) acts.append(share);
+    acts.append(copy);
+    meta.append(name, sub); card.append(tick, img, del, meta, acts);
+    card.addEventListener('click', async e => {
+      const hit = e.target.closest('button');
+      if ($('gallery').classList.contains('selecting')) {
+        if (picked.has(p.id)) picked.delete(p.id); else picked.add(p.id);
+        card.classList.toggle('picked', picked.has(p.id)); syncPicked();
+      } else if (hit === share) {
+        shareProjects([p.id]);
+      } else if (hit === copy) {
+        copyProject(p.id);
+      } else if (hit === del) {
+        if (!confirm(`Delete "${p.name}" and its measurements? This cannot be undone.`)) return;
+        try { await tx(['projects', 'photos', 'exports'], 'readwrite', t => { for (const st of ['projects', 'photos', 'exports']) t.objectStore(st).delete(p.id); }); }
+        catch (err) { console.error(err); toast('Could not delete that photo.'); return; }
+        if (p.id === state.id) closeProject();
+        showGallery();
+      } else if (p.id === state.id) { $('gallery').hidden = true; }
+      else openProject(p.id);
+    });
+    grid.appendChild(card);
+  }
+  $('btnSelect').hidden = !sharing || !list.length;
+  setSelecting(false);
+  $('gallery').hidden = false;
+  warmExport();
+}
+$('btnGallery').onclick = showGallery;
+
+// Copy the finished photo to the clipboard.
+async function copyProject(id) {
+  if (window.AndroidBridge && AndroidBridge.copyImage) {
+    busy(true, 'Copying…');
+    try {
+      await nextFrame();
+      const [f] = await exportProjects([id]);
+      const err = AndroidBridge.copyImage(await blobToBase64(f), f.name);
+      toast(err || 'Photo copied. Paste it into any app.');
+    } catch (err) { console.error(err); toast(err.message || 'Could not copy the photo.'); }
+    finally { busy(false); }
+    return;
+  }
+  if (!navigator.clipboard || !navigator.clipboard.write || !window.ClipboardItem) {
+    toast("This browser can't copy images. Use WhatsApp or Save instead."); return;
+  }
+  busy(true, 'Copying…');
+  // started right away, while the tap still counts: browsers only allow copying straight after a tap
+  const png = exportProjects([id]).then(([f]) => toPng(f));
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+    toast(`Photo copied. Paste it with ${PASTE_KEYS} (or long-press › Paste on a phone).`, 5000);
+  } catch (err) { console.error(err); await png.catch(() => {}); toast('Could not copy the photo.'); }
+  finally { busy(false); }
+}
+
+/* Long-press a photo to start selecting, then keep the finger down and drag: every photo between
+   the first one and the one under the finger gets selected (or unselected, if the first one was
+   already selected). Near the top or bottom edge the list scrolls along. */
+const LONG_PRESS_MS = 420;
+let lp = null;
+const cardsList = () => [...$('grid').querySelectorAll('.card')];
+function cardAt(x, y) {
+  const el = document.elementFromPoint(x, y);
+  return el && el.closest ? el.closest('#grid .card') : null;
+}
+function endLongPress() {
+  if (!lp) return;
+  clearTimeout(lp.timer); cancelAnimationFrame(lp.raf);
+  lp = null;
+}
+function pickRange(cur) {
+  const cards = cardsList(), lo = Math.min(lp.anchor, cur), hi = Math.max(lp.anchor, cur);
+  cards.forEach((c, i) => {
+    const id = c.dataset.id, on = i >= lo && i <= hi ? lp.adding : lp.before.has(id);
+    if (on) picked.add(id); else picked.delete(id);
+    c.classList.toggle('picked', on);
+  });
+  syncPicked();
+}
+function dragPick() {
+  const c = cardAt(lp.x, lp.y);
+  if (c) { const i = cardsList().indexOf(c); if (i >= 0 && i !== lp.last) { lp.last = i; pickRange(i); } }
+}
+function dragScroll() {
+  if (!lp || !lp.active) return;
+  const g = $('grid'), r = g.getBoundingClientRect(), EDGE = 70;
+  const v = lp.y < r.top + EDGE ? -(r.top + EDGE - lp.y) : lp.y > r.bottom - EDGE ? lp.y - (r.bottom - EDGE) : 0;
+  if (v) { g.scrollTop += Math.max(-24, Math.min(24, v / 3)); dragPick(); }
+  lp.raf = requestAnimationFrame(dragScroll);
+}
+function startDragSelect() {
+  if (!lp) return;
+  if (!$('gallery').classList.contains('selecting')) setSelecting(true);
+  const cards = cardsList();
+  lp.active = true;
+  lp.anchor = lp.last = cards.indexOf(lp.card);
+  lp.before = new Set(picked);
+  lp.adding = !picked.has(lp.card.dataset.id);
+  pickRange(lp.anchor);
+  if (navigator.vibrate) navigator.vibrate(15);
+  lp.raf = requestAnimationFrame(dragScroll);
+}
+$('grid').addEventListener('touchstart', e => {
+  endLongPress();
+  if (e.touches.length !== 1 || !$('busy').hidden || e.target.closest('button')) return;
+  const t = e.touches[0], card = cardAt(t.clientX, t.clientY);
+  if (!card) return;
+  lp = { x: t.clientX, y: t.clientY, card, active: false };
+  lp.timer = setTimeout(startDragSelect, LONG_PRESS_MS);
+}, { passive: true });
+$('grid').addEventListener('touchmove', e => {
+  if (!lp) return;
+  const t = e.touches[0];
+  if (!lp.active) {                                  // moved before the press counted: it's a scroll
+    if (Math.hypot(t.clientX - lp.x, t.clientY - lp.y) > 10) endLongPress();
+    return;
+  }
+  e.preventDefault();                                // no scrolling while drag-selecting
+  lp.x = t.clientX; lp.y = t.clientY;
+  dragPick();
+}, { passive: false });
+for (const type of ['touchend', 'touchcancel']) {
+  $('grid').addEventListener(type, e => {
+    if (lp && lp.active && e.cancelable) e.preventDefault();   // no extra "tap" after a long-press
+    endLongPress();
+  }, { passive: false });
+}
+$('grid').addEventListener('contextmenu', e => e.preventDefault());
+$('btnSelect').onclick = () => setSelecting(!$('gallery').classList.contains('selecting'));
+$('selAll').onclick = () => {
+  const cards = [...$('grid').querySelectorAll('.card')];
+  const all = picked.size === cards.length;
+  picked = new Set(all ? [] : cards.map(c => c.dataset.id));
+  for (const c of cards) c.classList.toggle('picked', picked.has(c.dataset.id));
+  syncPicked();
+};
+$('selShare').onclick = async () => {
+  const order = [...$('grid').querySelectorAll('.card')].map(c => c.dataset.id).filter(id => picked.has(id));
+  if (await shareProjects(order)) setSelecting(false);
+};
+// Android back button: close or undo the innermost thing first; false lets the app close
+window.__androidBack = () => {
+  if (about) { about.close(); return true; }
+  if (!$('busy').hidden) return true;
+  if (!$('gallery').hidden && $('gallery').classList.contains('selecting')) { setSelecting(false); return true; }
+  if (!$('gallery').hidden && state.img) { $('gallery').hidden = true; return true; }
+  if (document.activeElement === txt) { txt.blur(); return true; }
+  if (state.tool === 'crop') { cancelCrop(); return true; }
+  if (selected()) { select(null); return true; }
+  return false;
+};
+$('btnCloseGallery').onclick = () => { $('gallery').hidden = true; };
+
+/* ---------- About (the shared page from AboutKit, in aboutkit/; don't edit it there) ---------- */
+// Keep APP_VERSION in step with versionName in android/app/build.gradle; the Android app reports its own.
+const APP_VERSION = '1.3.1';
+let about = null;
+async function openAbout() {
+  if (about || !window.AboutKit) return;
+  const bridge = window.AndroidBridge;
+  about = { close() {} };                  // blocks a second open while it loads
+  try {
+    about = await AboutKit.open({
+      version: (bridge && bridge.appVersion && bridge.appVersion()) || APP_VERSION,
+      theme: { background: '#111113', text: '#f2f2f4', accent: ACCENT },
+      // In the Android app links and mailto: open in the browser or mail app, outside the WebView.
+      openUrl: url => (bridge && bridge.openUrl) ? bridge.openUrl(url) : window.open(url, '_blank', 'noopener'),
+      onClose: () => { about = null; },
+    });
+  } catch (e) { about = null; console.error(e); }
+}
+$('btnAbout').onclick = openAbout;
+document.querySelector('[data-about]').onclick = openAbout;
+
+/* ---------- start ---------- */
+initGL();
+new ResizeObserver(resize).observe(stage);
+if (window.visualViewport) {
+  // shrink the app above the on-screen keyboard so the photo stays visible while typing
+  const vv = window.visualViewport;
+  const fitVV = () => { document.documentElement.style.setProperty('--vh', vv.height + 'px'); window.scrollTo(0, 0); };
+  vv.addEventListener('resize', fitVV); vv.addEventListener('scroll', fitVV); fitVV();
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
+window.addEventListener('pagehide', () => { flush(); });
+
+(async () => {
+  resize(); syncUI();
+  try { const list = await allProjects(); if (list.length) await openProject(list[0].id); }
+  catch (e) { console.error(e); }
+})();
+
+})();
+</script>
+</body>
+</html>

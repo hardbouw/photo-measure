@@ -1,0 +1,66 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.photomeasure.app'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.photomeasure.app'
+        minSdk 29          // Android 10+
+        targetSdk 35
+        versionCode 5
+        versionName '1.3.1'
+    }
+
+    // Release signing key: android/release.keystore, passwords in android/keystore.properties.
+    // Keep both safe: updates to an installed app must be signed with the same key.
+    def keyProps = new Properties()
+    def keyFile = rootProject.file('keystore.properties')
+    if (keyFile.exists()) keyFile.withInputStream { keyProps.load(it) }
+
+    signingConfigs {
+        release {
+            if (keyFile.exists()) {
+                storeFile rootProject.file(keyProps['storeFile'])
+                storePassword keyProps['storePassword']
+                keyAlias keyProps['keyAlias']
+                keyPassword keyProps['keyPassword']
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true          // the default rules keep @JavascriptInterface methods
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            signingConfig keyFile.exists() ? signingConfigs.release : null
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    // The web app (../index.html) is copied in on every build, so there is one source of truth.
+    sourceSets {
+        main {
+            assets.srcDirs += layout.buildDirectory.dir('generated/webapp').get().asFile
+        }
+    }
+}
+
+def copyWebApp = tasks.register('copyWebApp', Sync) {
+    from("${rootDir}/../index.html")
+    from("${rootDir}/../aboutkit") { into 'aboutkit' }    // the About page (AboutKit), with its data bundle
+    into layout.buildDirectory.dir('generated/webapp')
+}
+tasks.named('preBuild') { dependsOn copyWebApp }
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
+    implementation 'androidx.core:core:1.13.1'
+}

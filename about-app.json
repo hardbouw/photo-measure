@@ -1,8 +1,8 @@
 {
   "name": "Photo Measure",
   "line": "Measurements on photos",
-  "platforms": "Android, Web",
-  "about": "Add measurement lines, arrows and labels to a photo, then crop, straighten and brighten it, save it to your gallery or share it on WhatsApp. Everything stays on your phone.",
+  "platforms": "Android, Windows, Web",
+  "about": "Add measurement lines, arrows and labels to a photo, then crop, straighten and brighten it, save it or share it on WhatsApp. Everything stays on your device.",
   "paid": false,
   "order": 30,
   "glyph": "📏",

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- the Android icon's ruler and dimension line, on its blue -->
+  <rect x="8" y="8" width="240" height="240" rx="54" fill="#0A84FF"/>
+  <g transform="translate(-41 -30) scale(3.13)">
+    <path fill="#fff" d="M30,52h48a2,2 0 0 1 2,2v12a2,2 0 0 1 -2,2h-48a2,2 0 0 1 -2,-2v-12a2,2 0 0 1 2,-2z"/>
+    <path fill="none" stroke="#0A84FF" stroke-width="2" stroke-linecap="round" d="M35,53v7M41,53v4M47,53v7M53,53v4M59,53v7M65,53v4M71,53v7M77,53v4"/>
+    <path fill="none" stroke="#fff" stroke-width="2.5" d="M34,40h40M28.5,33v14M79.5,33v14"/>
+    <path fill="#fff" d="M29.5,40l7,-4.5v9zM78.5,40l-7,-4.5v9z"/>
+  </g>
+</svg>

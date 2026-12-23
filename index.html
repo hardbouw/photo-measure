@@ -179,6 +179,7 @@
 <div id="app">
   <header>
     <button id="btnGallery" title="All saved photos">Photos</button>
+    <button id="btnOpen" data-add="file" title="Open a photo (Ctrl+O)" hidden>Open</button>
     <span class="grow"></span>
     <button id="btnUndo" class="icon" title="Undo" aria-label="Undo">
       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>
@@ -188,6 +189,7 @@
     </button>
     <button id="btnCropCancel" title="Throw away the crop changes made since opening Crop" hidden>Cancel</button>
     <button id="btnCropDone" class="primary" title="Apply the crop and go back to editing" hidden>Apply crop</button>
+    <button id="btnCopy" title="Copy the edited photo, to paste into any app (Ctrl+C)" hidden>Copy</button>
     <button id="btnSave" class="primary" title="Save the edited photo with its measurements as an image">Save<span class="wide"> image</span></button>
   </header>
 
@@ -201,7 +203,7 @@
         <button class="cam" data-add="cam">Take photo</button>
         <button data-add="paste">Paste</button>
       </div>
-      <p class="wide">You can also drop an image here, or press ⌘V / Ctrl+V.</p>
+      <p class="wide" id="dropTip">You can also drop an image here, or press ⌘V / Ctrl+V.</p>
       <button class="link" data-about>About Photo Measure</button>
     </div>
     <div id="zoom" hidden>
@@ -338,6 +340,8 @@
     <span id="selCount">Tap photos to select</span>
     <span class="grow"></span>
     <button id="selAll">All</button>
+    <button id="selSave" disabled hidden>Save to folder…</button>
+    <button id="selCopy" disabled hidden>Copy</button>
     <button id="selShare" class="wa" disabled>WhatsApp</button>
   </div>
 </div>
@@ -354,6 +358,7 @@
 const $ = id => document.getElementById(id);
 const cv = $('cv'), ctx = cv.getContext('2d'), stage = $('stage'), txt = $('txt');
 const TAU = Math.PI * 2;
+const DESK = window.DesktopBridge || null;   // the Windows app's native side (windows/desktop.js)
 const MAX_SIDE = 4096;            // longest side kept for editing and export
 const PREVIEW_SIDE = 2048;        // render size while a slider is being dragged
 const ACCENT = '#0a84ff';
@@ -837,12 +842,14 @@ function setProject(meta, src, blob) {
   history = [snapshot()]; hIndex = 0; dirty = false; op = null;
   $('gallery').hidden = true;
   D = { w: 0, h: 0 }; view.fit = true; glDirty = true;
+  if (DESK) DESK.setTitle(state.name);
   syncUI();          // shows the bottom panel, which changes the stage size...
   resize();          // ...so measure again; the first paint fits the photo
 }
 function closeProject() {
   Object.assign(state, { id: null, name: '', exportUri: '', img: null, blob: null, w: 0, h: 0, items: [], selId: null, edit: defaultEdit() });
   history = []; hIndex = -1; dirty = false; D = { w: 0, h: 0 };
+  if (DESK) DESK.setTitle('');
   syncUI(); invalidate();
 }
 
@@ -1257,6 +1264,7 @@ function syncUI() {
   $('empty').hidden = has; $('panel').hidden = !has; $('zoom').hidden = !has;
   $('btnSave').disabled = !has;
   $('btnSave').hidden = t === 'crop';
+  $('btnCopy').hidden = !DESK || !has || t === 'crop';
   $('btnCropCancel').hidden = $('btnCropDone').hidden = t !== 'crop';
   $('btnUndo').disabled = !has || hIndex <= 0;
   $('btnRedo').disabled = !has || hIndex >= history.length - 1;
@@ -1742,6 +1750,7 @@ $('sizes').addEventListener('click', e => {
 
 window.addEventListener('keydown', e => {
   if (about) return;                       // keys belong to the About page while it is open
+  if (DESK && deskKey(e)) { e.preventDefault(); return; }
   if (e.target === txt) {
     if (e.key === 'Enter' && !e.isComposing) { txt.blur(); select(null); }
     else if (e.key === 'Escape') txt.blur();
@@ -1762,13 +1771,13 @@ window.addEventListener('keyup', e => { if (e.key === ' ') spaceDown = false; })
 
 /* ---------- save as image ---------- */
 // The finished photo (edits + annotations) of the open project, as a file.
-async function exportFile() {
-  const circle = state.edit.shape === 'circle', type = circle ? 'image/png' : 'image/jpeg';
+async function exportFile(want) {
+  const circle = state.edit.shape === 'circle', type = circle || want === 'image/png' ? 'image/png' : 'image/jpeg';
   const canvas = withOutput(() => renderTo(MAX_SIDE));
   const blob = canvasToBlob(canvas, type, 0.92);
   if (!blob) throw new Error('Could not create the image.');
   const safe = state.name.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'photo';
-  return new File([blob], `${safe} - measured.${circle ? 'png' : 'jpg'}`, { type });
+  return new File([blob], `${safe} - measured.${type === 'image/png' ? 'png' : 'jpg'}`, { type });
 }
 // Finished images are cached (store 'exports'), so sharing or copying a photo that hasn't changed
 // since it was last saved, shared or copied is instant. The key says what the image was made from.
@@ -1789,6 +1798,7 @@ const storedMeta = id => tx(['projects'], 'readonly', t => t.objectStore('projec
 // Save: write the image out, then close the photo and go back to the photo list.
 $('btnSave').onclick = async () => {
   if (!state.img) return;
+  if (DESK) return saveDesk(false);
   if (document.activeElement === txt) txt.blur();
   busy(true, 'Saving…');
   let done = false;
@@ -1834,6 +1844,10 @@ function blobToBase64(blob) {
   });
 }
 async function pasteFromClipboard() {
+  if (DESK) {                                        // a photo file copied in Explorer; a copied picture is read below
+    try { const f = await DESK.clipboardFile(); if (f) { await addPhoto(f); return; } }
+    catch (err) { console.error(err); }
+  }
   if (window.AndroidBridge) {                        // Android app reads the clipboard natively
     const url = AndroidBridge.readClipboardImage();
     if (!url) { toast('There is no image on the clipboard. Copy a photo first.'); return; }
@@ -1880,14 +1894,14 @@ window.addEventListener('paste', e => {
     const item = [...(cd.items || [])].find(i => i.kind === 'file' && i.type.startsWith('image/'));
     f = item && item.getAsFile();
   }
-  if (f) { e.preventDefault(); addPhoto(f, ''); }
+  if (f) { e.preventDefault(); addPhoto(f, DESK && f.name !== 'image.png' ? undefined : ''); }   // a file copied in Explorer keeps its name
 });
 
 /* ---------- saved photos ---------- */
 // How sharing works here: the Android app hands the photos to WhatsApp itself; phone browsers use the
 // share sheet (WhatsApp is in it); computers copy the photo (or download several) and open WhatsApp,
 // because WhatsApp for Mac/Windows doesn't show up in the computer's share menu.
-const SHARE_MODE = window.AndroidBridge && AndroidBridge.shareToWhatsApp ? 'android'
+const SHARE_MODE = DESK ? 'windows' : window.AndroidBridge && AndroidBridge.shareToWhatsApp ? 'android'
   : matchMedia('(pointer: coarse)').matches && navigator.canShare && navigator.share ? 'sheet' : 'desktop';
 const canShare = () => true;
 const SHARE_LABEL = SHARE_MODE === 'sheet' ? 'Share' : 'WhatsApp';
@@ -2005,6 +2019,7 @@ async function shareProjects(ids) {
   busy(true, n === 1 ? 'Preparing photo…' : `Preparing ${n} photos…`);
   try {
     if (SHARE_MODE === 'desktop') return await shareDesktop(ids);
+    if (SHARE_MODE === 'windows') return await shareWindows(ids);
     await nextFrame();
     if (SHARE_MODE === 'android') {
       AndroidBridge.shareBegin();
@@ -2039,7 +2054,7 @@ function setSelecting(on) {
 function syncPicked() {
   const n = picked.size;
   $('selCount').textContent = n ? `${n} selected` : 'Tap photos to select';
-  $('selShare').disabled = !n;
+  $('selShare').disabled = $('selSave').disabled = $('selCopy').disabled = !n;
   $('selShare').textContent = n ? `${SHARE_LABEL} (${n})` : SHARE_LABEL;
 }
 async function showGallery() {
@@ -2074,6 +2089,7 @@ async function showGallery() {
     meta.append(name, sub); card.append(tick, img, del, meta, acts);
     card.addEventListener('click', async e => {
       const hit = e.target.closest('button');
+      if (DESK && !hit && deskPick(card, e)) return;
       if ($('gallery').classList.contains('selecting')) {
         if (picked.has(p.id)) picked.delete(p.id); else picked.add(p.id);
         card.classList.toggle('picked', picked.has(p.id)); syncPicked();
@@ -2082,7 +2098,8 @@ async function showGallery() {
       } else if (hit === copy) {
         copyProject(p.id);
       } else if (hit === del) {
-        if (!confirm(`Delete "${p.name}" and its measurements? This cannot be undone.`)) return;
+        const q = `Delete "${p.name}" and its measurements? This cannot be undone.`;
+        if (!(DESK ? await DESK.confirm(q, 'Delete') : confirm(q))) return;
         try { await tx(['projects', 'photos', 'exports'], 'readwrite', t => { for (const st of ['projects', 'photos', 'exports']) t.objectStore(st).delete(p.id); }); }
         catch (err) { console.error(err); toast('Could not delete that photo.'); return; }
         if (p.id === state.id) closeProject();
@@ -2120,7 +2137,8 @@ async function copyProject(id) {
   const png = exportProjects([id]).then(([f]) => toPng(f));
   try {
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
-    toast(`Photo copied. Paste it with ${PASTE_KEYS} (or long-press › Paste on a phone).`, 5000);
+    toast(DESK ? 'Photo copied. Paste it into any app with Ctrl+V.'
+               : `Photo copied. Paste it with ${PASTE_KEYS} (or long-press › Paste on a phone).`, 5000);
   } catch (err) { console.error(err); await png.catch(() => {}); toast('Could not copy the photo.'); }
   finally { busy(false); }
 }
@@ -2223,8 +2241,135 @@ window.__androidBack = () => {
 };
 $('btnCloseGallery').onclick = () => { $('gallery').hidden = true; };
 
+/* ---------- the Windows app (windows/): everything here needs DesktopBridge ---------- */
+let deskSaving = false;
+// Ctrl+S updates this photo's last save; the first time, and for Save as, Windows asks where.
+async function saveDesk(as) {
+  if (!state.img || deskSaving || !$('busy').hidden) return;
+  deskSaving = true;
+  let spinning = false;
+  try {
+    if (document.activeElement === txt) txt.blur();
+    if (state.tool === 'crop') applyCrop();
+    const png = state.edit.shape === 'circle', last = state.exportUri || '', isPng = p => /\.png$/i.test(p);
+    let path = !as && last && (!png || isPng(last)) && await DESK.canReplace(last) ? last : '';
+    if (!path) {
+      const base = last ? last.split(/[\\/]/).pop().replace(/\.[^.]+$/, '') : `${state.name} - measured`;
+      path = await DESK.pickSave(`${base}.${png || isPng(last) ? 'png' : 'jpg'}`, last.replace(/[\\/][^\\/]*$/, ''), png);
+    }
+    if (!path) return;                               // cancelled
+    busy(true, 'Saving…'); spinning = true;
+    await nextFrame();
+    await DESK.writeImage(await exportFile(isPng(path) ? 'image/png' : 'image/jpeg'), path);
+    state.exportUri = path; dirty = true;
+    await flush();
+    toast(`Saved: ${path}`, 4500);
+  } catch (err) { console.error(err); toast(err.message || String(err) || 'Could not save the image.', 6000); }
+  finally { if (spinning) busy(false); deskSaving = false; }
+}
+const preparing = n => i => { $('busyMsg').textContent = `Preparing ${i} of ${n}…`; };
+// One photo is copied as a picture; several as files, which paste together into a chat, a mail or a folder.
+async function shareWindows(ids) {
+  const n = ids.length;
+  if (n === 1) {
+    const png = exportProjects(ids).then(([f]) => toPng(f));
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+  } else await DESK.copyFiles(await exportProjects(ids, preparing(n)));
+  const what = n === 1 ? 'Photo copied.' : `${n} photos copied.`;
+  toast(await DESK.openWhatsApp() ? `${what} In WhatsApp, open a chat and press Ctrl+V.`
+    : `${what} WhatsApp is not installed on this PC, but you can paste with Ctrl+V into any app.`, 7000);
+  return true;
+}
+const pickedInOrder = () => cardsList().map(c => c.dataset.id).filter(id => picked.has(id));
+async function deskBatch(msg, fn) {
+  const ids = pickedInOrder(); if (!ids.length || !$('busy').hidden) return;
+  try {
+    const done = await fn(ids, async () => { busy(true, msg); try { return await exportProjects(ids, preparing(ids.length)); } finally { busy(false); } });
+    if (done) { setSelecting(false); toast(done, 5000); }
+  } catch (err) { console.error(err); toast(err.message || String(err), 6000); }
+}
+let pickAnchor = null;
+function deskPick(card, e) {        // Ctrl+click and Shift+click select, as in Explorer
+  const selecting = $('gallery').classList.contains('selecting'), cards = cardsList(), i = cards.indexOf(card);
+  const from = selecting && pickAnchor ? cards.findIndex(c => c.dataset.id === pickAnchor) : -1;
+  if (!e.shiftKey || from < 0) pickAnchor = card.dataset.id;
+  if (!e.ctrlKey && !e.shiftKey) return false;
+  if (!selecting) setSelecting(true);
+  if (e.shiftKey && from >= 0) for (const c of cards.slice(Math.min(from, i), Math.max(from, i) + 1)) picked.add(c.dataset.id);
+  else if (picked.has(card.dataset.id)) picked.delete(card.dataset.id);
+  else picked.add(card.dataset.id);
+  for (const c of cards) c.classList.toggle('picked', picked.has(c.dataset.id));
+  syncPicked();
+  return true;
+}
+const TOOL_KEYS = { m: 'line', d: 'draw', t: 'label', c: 'crop', a: 'adjust' };
+function deskKey(e) {               // true = handled
+  const k = e.key.toLowerCase(), inGallery = !$('gallery').hidden, selecting = $('gallery').classList.contains('selecting');
+  if (e.altKey) return false;
+  if (!$('busy').hidden) return e.ctrlKey && k !== 'v';
+  if (k === 'f1') { openAbout(); return true; }
+  if (e.ctrlKey) {
+    if (k === 'o') { $('file').click(); return true; }
+    if (inGallery) {
+      if (k === 'a' && !$('btnSelect').hidden) { if (!selecting) setSelecting(true); if (picked.size < cardsList().length) $('selAll').click(); return true; }
+      if (k === 'c' && picked.size) { $('selCopy').click(); return true; }
+      return false;
+    }
+    if (!state.img) return false;
+    if (k === 's') { saveDesk(e.shiftKey); return true; }
+    if (k === 'c' && !(e.target === txt && txt.selectionStart !== txt.selectionEnd)) { copyOpen(); return true; }
+    if (k === '0') { $('zFit').click(); return true; }
+    if (k === '=' || k === '+') { $('zIn').click(); return true; }
+    if (k === '-') { $('zOut').click(); return true; }
+    return false;
+  }
+  if (inGallery && k === 'escape' && selecting) { setSelecting(false); return true; }
+  if (!state.img || inGallery || e.target.tagName === 'INPUT' || e.shiftKey) return false;
+  if (TOOL_KEYS[k]) { if (state.tool === 'crop' && k !== 'c') applyCrop(); setTool(TOOL_KEYS[k]); return true; }
+  return false;
+}
+function copyOpen() {
+  if (!state.img) return;
+  if (document.activeElement === txt) txt.blur();
+  if (state.tool === 'crop') applyCrop();
+  copyProject(state.id);
+}
+let deskOpening = null;
+function openWaiting() {            // photos from "Open with", or dropped on the program's icon
+  return deskOpening ||= (async () => {
+    try { for (let f; (f = await DESK.nextOpened());) await addPhoto(f); }
+    catch (err) { console.error(err); toast(String(err.message || err), 6000); }
+    finally { deskOpening = null; }
+  })();
+}
+if (DESK) {
+  document.documentElement.style.colorScheme = 'dark';    // dark scrollbars
+  $('btnOpen').hidden = $('selSave').hidden = $('selCopy').hidden = false;
+  $('dropTip').textContent = 'You can also drop an image here, or press Ctrl+V.';
+  for (const b of document.querySelectorAll('.cam')) b.remove();
+  $('btnSave').title = 'Save the photo with its measurements (Ctrl+S). Ctrl+Shift+S saves it under another name.';
+  for (const [k, t] of Object.entries(TOOL_KEYS)) { const b = document.querySelector(`#tools [data-tool=${t}]`); b.title += ` (${k.toUpperCase()})`; }
+  $('btnUndo').title = 'Undo (Ctrl+Z)'; $('btnRedo').title = 'Redo (Ctrl+Y)';
+  $('btnCopy').onclick = copyOpen;
+  $('selCopy').onclick = () => deskBatch('Copying…', async (ids, make) => {
+    await DESK.copyFiles(await make());
+    return `${ids.length === 1 ? 'Photo' : `${ids.length} photos`} copied. Paste with Ctrl+V into a chat, a mail or a folder.`;
+  });
+  $('selSave').onclick = () => deskBatch('Saving…', async (ids, make) => {
+    const folder = await DESK.pickFolder(); if (!folder) return '';
+    for (const f of await make()) await DESK.writeInto(f, folder, f.name);
+    return `${ids.length === 1 ? 'Photo' : `${ids.length} photos`} saved in ${folder}`;
+  });
+  window.addEventListener('contextmenu', e => { if (e.target !== txt) e.preventDefault(); });   // no browser menu
+  window.__desktopOpen = openWaiting;
+  window.__desktopClose = async () => {              // the window is closing: store what was just typed or drawn
+    try { if (document.activeElement === txt) txt.blur(); await flush(); } catch (err) { console.error(err); }
+    DESK.quit();
+  };
+}
+
 /* ---------- About (the shared page from AboutKit, in aboutkit/; don't edit it there) ---------- */
-// Keep APP_VERSION in step with versionName in android/app/build.gradle; the Android app reports its own.
+// Keep APP_VERSION in step with versionName in android/app/build.gradle; the Android and Windows apps report their own.
 const APP_VERSION = '1.3.1';
 let about = null;
 async function openAbout() {
@@ -2233,10 +2378,10 @@ async function openAbout() {
   about = { close() {} };                  // blocks a second open while it loads
   try {
     about = await AboutKit.open({
-      version: (bridge && bridge.appVersion && bridge.appVersion()) || APP_VERSION,
+      version: (bridge && bridge.appVersion && bridge.appVersion()) || (DESK && DESK.version) || APP_VERSION,
       theme: { background: '#111113', text: '#f2f2f4', accent: ACCENT },
       // In the Android app links and mailto: open in the browser or mail app, outside the WebView.
-      openUrl: url => (bridge && bridge.openUrl) ? bridge.openUrl(url) : window.open(url, '_blank', 'noopener'),
+      openUrl: url => (bridge && bridge.openUrl) ? bridge.openUrl(url) : DESK ? DESK.openUrl(url) : window.open(url, '_blank', 'noopener'),
       onClose: () => { about = null; },
     });
   } catch (e) { about = null; console.error(e); }
@@ -2260,6 +2405,7 @@ window.addEventListener('pagehide', () => { flush(); });
   resize(); syncUI();
   try { const list = await allProjects(); if (list.length) await openProject(list[0].id); }
   catch (e) { console.error(e); }
+  if (DESK) openWaiting();
 })();
 
 })();

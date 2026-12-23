@@ -34,6 +34,18 @@
   "copyrightYear": "2026",
   "changelog": [
    {
+    "version": "1.4",
+    "date": "December 2026",
+    "credit": "Hardus Bouwer",
+    "items": [
+     "Photo Measure for Windows: one program file, nothing to install",
+     "Windows: save where you like, and Ctrl+S updates the same file; Ctrl+Shift+S saves a copy as JPEG or PNG",
+     "Windows: open, drop or paste photos, also files copied in Explorer, and use Open with",
+     "Windows: copy several photos at once, or save them all to a folder",
+     "Windows: keyboard shortcuts, and the window opens where you left it"
+    ]
+   },
+   {
     "version": "1.3.1",
     "date": "December 2026",
     "credit": "Hardus Bouwer",
@@ -104,6 +116,58 @@
        "label": "Read the Apache License 2.0",
        "title": "Apache License 2.0",
        "text": "licences/apache-2.0.txt"
+      }
+     ]
+    },
+    {
+     "intro": "The Windows app is built on these, and the smaller libraries they use, under the MIT License or the Apache License 2.0 (the WebView2 loader: BSD):",
+     "libraries": [
+      {
+       "name": "Tauri, with its window-state and single-instance plugins",
+       "by": "The Tauri Programme within The Commons Conservancy",
+       "version": "2.13.1"
+      },
+      {
+       "name": "wry and tao",
+       "by": "The Tauri Programme within The Commons Conservancy",
+       "version": "0.58.2, 0.38.0"
+      },
+      {
+       "name": "webview2-com",
+       "by": "Bill Avery",
+       "version": "0.39.1"
+      },
+      {
+       "name": "WebView2 loader",
+       "by": "Microsoft",
+       "version": "WebView2 SDK"
+      },
+      {
+       "name": "windows-rs",
+       "by": "Microsoft",
+       "version": "0.62.2"
+      },
+      {
+       "name": "rfd (dialogs)",
+       "by": "Bartłomiej Maryńczak",
+       "version": "0.16.1"
+      },
+      {
+       "name": "arboard (clipboard)",
+       "by": "The Arboard contributors",
+       "version": "3.7.0"
+      },
+      {
+       "name": "serde and serde_json",
+       "by": "Erick Tryzelaar, David Tolnay",
+       "version": "1.0.230, 1.0.157"
+      }
+     ],
+     "links": [
+      {
+       "label": "Read the licences",
+       "title": "Windows app licences",
+       "text": "licences/third-party-windows.txt"
       }
      ]
     }
@@ -180,8 +244,8 @@
    "slug": "photomeasure",
    "name": "Photo Measure",
    "line": "Measurements on photos",
-   "platforms": "Android, Web",
-   "about": "Add measurement lines, arrows and labels to a photo, then crop, straighten and brighten it, save it to your gallery or share it on WhatsApp. Everything stays on your phone.",
+   "platforms": "Android, Windows, Web",
+   "about": "Add measurement lines, arrows and labels to a photo, then crop, straighten and brighten it, save it or share it on WhatsApp. Everything stays on your device.",
    "paid": false,
    "order": 30,
    "url": "https://github.com/hardbouw/photo-measure",
@@ -232,7 +296,7 @@
    "slug": "sonoffdashboard",
    "name": "Sonoff Dashboard",
    "line": "Smart switch energy monitor",
-   "platforms": "Mac (in the browser)",
+   "platforms": "Windows, Mac (in the browser)",
    "about": "One local dashboard for your Sonoff smart switches: live power, current and voltage, peaks and surges, daily kWh, and on/off. Finds them on your network by itself, with stock eWeLink firmware or Tasmota.",
    "paid": false,
    "order": 60,

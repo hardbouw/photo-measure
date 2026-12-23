@@ -1,0 +1,33 @@
+[package]
+name = "photo-measure"
+version = "1.4.0"
+description = "Photo Measure"
+authors = ["Hardus Bouwer"]
+license = "MIT"
+edition = "2021"
+
+[[bin]]
+name = "PhotoMeasure"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-window-state = "2"
+serde_json = "1"
+percent-encoding = "2"
+# Dialogs and the file clipboard
+rfd = { version = "0.16", default-features = false, features = ["common-controls-v6"] }
+arboard = { version = "3.6", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+windows-registry = "0.6"
+
+[profile.release]
+lto = "thin"
+opt-level = "s"
+panic = "abort"
+strip = true
